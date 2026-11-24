@@ -11,9 +11,10 @@ the core surface and the outer line are Dirichlet walls.
 
 # Grid generation
 
-Requires zoidberg with `zoidberg.unstructured` and gmsh, the zoidberg
-repository (the boundary lines come from its `examples/tcv.py`) and the
-TCV-X21 data (https://github.com/SPCData/TCV-X21):
+Requires zoidberg with `zoidberg.unstructured` and gmsh, a checkout of the
+zoidberg commit pinned in `ci/requirements.txt` (the boundary lines come from
+its `examples/tcv.py`, which that commit makes importable) and the TCV-X21
+data (https://github.com/SPCData/TCV-X21):
 
 ```bash
 pip install "zoidberg[unstructured]"  # until a release: the commit in ci/requirements.txt

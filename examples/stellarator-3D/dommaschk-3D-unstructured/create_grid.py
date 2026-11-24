@@ -13,7 +13,8 @@ for the grid-file contract.
     python create_grid.py --mesh-size 2e-3
 
 Requires zoidberg with ``zoidberg.unstructured`` and gmsh (``pip install
-gmsh``). Existing files are kept unless ``-f`` is given.
+"zoidberg[unstructured]"``; until a release, the commit pinned in
+``ci/requirements.txt``). Existing files are kept unless ``-f`` is given.
 """
 
 import argparse
