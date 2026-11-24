@@ -13,6 +13,13 @@ from pathlib import Path
 from boututils.run_wrapper import launch, shell
 
 GUARD = "is not supported on unstructured FCI grids"
+
+
+def guard(what):
+    """Message of requireStructuredMesh(what): names the guard that fired"""
+    return f"{what} {GUARD}"
+
+
 COLOURING = "Jacobian colouring is not supported on unstructured meshes"
 INDEX_COORDINATE = "uses the index coordinate x or z on an unstructured mesh"
 # Only in the error, not in the warning
@@ -33,14 +40,39 @@ CASES = [
         "neutral_mixed",
         "hermes:components=h+,d d:type=neutral_mixed d:AA=2",
         True,
-        GUARD,
+        guard("Component neutral_mixed"),
     ),
-    ("classical_diffusion", "hermes:components=h+,classical_diffusion", True, GUARD),
-    ("vorticity", "hermes:components=h+,vorticity", True, GUARD),
-    ("relax_potential", "hermes:components=h+,relax_potential", True, GUARD),
-    ("electromagnetic", "hermes:components=h+,electromagnetic", True, GUARD),
-    ("polarisation_drift", "hermes:components=h+,polarisation_drift", True, GUARD),
-    ("diamagnetic_drift", "hermes:components=h+,diamagnetic_drift", True, GUARD),
+    (
+        "classical_diffusion",
+        "hermes:components=h+,classical_diffusion",
+        True,
+        guard("Component classical_diffusion"),
+    ),
+    ("vorticity", "hermes:components=h+,vorticity", True, guard("Component vorticity")),
+    (
+        "relax_potential",
+        "hermes:components=h+,relax_potential",
+        True,
+        guard("Component relax_potential"),
+    ),
+    (
+        "electromagnetic",
+        "hermes:components=h+,electromagnetic",
+        True,
+        guard("Component electromagnetic"),
+    ),
+    (
+        "polarisation_drift",
+        "hermes:components=h+,polarisation_drift",
+        True,
+        guard("Component polarisation_drift"),
+    ),
+    (
+        "diamagnetic_drift",
+        "hermes:components=h+,diamagnetic_drift",
+        True,
+        guard("Component diamagnetic_drift"),
+    ),
     (
         "ion viscosity (perpendicular)",
         (
@@ -48,7 +80,7 @@ CASES = [
             "braginskii_ion_viscosity:perpendicular=true"
         ),
         True,
-        GUARD,
+        guard("braginskii_ion_viscosity:perpendicular"),
     ),
     (
         "SOL recycling",
@@ -57,7 +89,7 @@ CASES = [
             "h+:recycle_as=h+ h+:sol_recycle=true"
         ),
         True,
-        GUARD,
+        guard("SOL recycling (sol_recycle)"),
     ),
     (
         "target recycling",
@@ -66,11 +98,39 @@ CASES = [
             "h+:recycle_as=h+ h+:target_recycle=true"
         ),
         True,
-        GUARD,
+        guard("Target recycling (target_recycle)"),
     ),
-    ("low_n_diffuse_perp", "h+:low_n_diffuse_perp=true", True, GUARD),
-    ("hyper_z", "h+:hyper_z=0.1", True, GUARD),
-    ("neumann_boundary_average_z", "Nh+:neumann_boundary_average_z=true", True, GUARD),
+    (
+        "PFR recycling",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:pfr_recycle=true"
+        ),
+        True,
+        guard("PFR recycling (pfr_recycle)"),
+    ),
+    (
+        "neutral pump",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:neutral_pump=true"
+        ),
+        True,
+        guard("Neutral pump (neutral_pump)"),
+    ),
+    (
+        "low_n_diffuse_perp",
+        "h+:low_n_diffuse_perp=true",
+        True,
+        guard("low_n_diffuse_perp"),
+    ),
+    ("hyper_z", "h+:hyper_z=0.1", True, guard("hyper_z")),
+    (
+        "neumann_boundary_average_z",
+        "Nh+:neumann_boundary_average_z=true",
+        True,
+        guard("neumann_boundary_average_z"),
+    ),
     (
         "evolve_pressure low_T_diffuse_perp",
         (
@@ -79,7 +139,17 @@ CASES = [
             "h+:low_T_diffuse_perp=true"
         ),
         True,
-        GUARD,
+        guard("low_T_diffuse_perp"),
+    ),
+    (
+        "evolve_pressure hyper_z_T",
+        (
+            "h+:type=evolve_density,evolve_pressure,anomalous_diffusion "
+            "'Ph+:bndry_xin=dirichlet_node(1.0)' 'Ph+:bndry_xout=dirichlet_node(1.0)' "
+            "h+:hyper_z_T=0.1"
+        ),
+        True,
+        guard("hyper_z_T"),
     ),
     (
         "evolve_momentum low_p_diffuse_perp",
@@ -90,7 +160,7 @@ CASES = [
             "h+:low_p_diffuse_perp=true"
         ),
         True,
-        GUARD,
+        guard("low_p_diffuse_perp"),
     ),
     ("ordinary x boundary at wall nodes", "Nh+:bndry_xin=neumann", True, WALL_NODES),
     (
