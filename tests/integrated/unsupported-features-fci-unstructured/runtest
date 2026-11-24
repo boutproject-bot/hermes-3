@@ -42,7 +42,7 @@ CASES = [
         "neutral_mixed",
         "hermes:components=h+,d d:type=neutral_mixed d:AA=2",
         True,
-        guard("Component neutral_mixed"),
+        guard("neutral_mixed:nonorthogonal_operators"),
     ),
     (
         "classical_diffusion",
