@@ -12,7 +12,7 @@ poloidal plane is a triangle mesh made independently with
 
 Requires zoidberg with `zoidberg.unstructured` and gmsh:
 ```bash
-pip install gmsh
+pip install "zoidberg[unstructured]"  # until a release: the commit in ci/requirements.txt
 python create_grid.py                    # mesh size 3 mm
 python create_grid.py --mesh-size 2e-3   # finer
 ```

@@ -106,7 +106,9 @@ Unstructured FCI grids
 ~~~~~~~~~~~~~~~~~~~~~~
 
 On unstructured FCI grids each poloidal plane is a triangle mesh, made
-independently with ``zoidberg.unstructured`` (see the example
+independently with ``zoidberg.unstructured`` (``pip install
+"zoidberg[unstructured]"``; until a zoidberg release contains it, the commit
+pinned in ``ci/requirements.txt``; see the example
 ``examples/stellarator-3D/dommaschk-3D-unstructured``). The nodes of a plane
 are stored along x and ``nz = 1``; Dirichlet wall nodes, if the grid has
 them, are stored in the x guard cells. The parallel interpolation weights
@@ -151,6 +153,3 @@ Jacobian colouring (e.g. ``solver:type = beuler`` with
 ``solver:use_coloring = true``) is not supported either. ExB advection is
 not implemented: it gives a warning, the X-Z flow is zero and
 ``poloidal_flows = true`` fails.
-
-**Note** The top-level option ``use_petsc_operator = true`` was removed; set
-the top-level option ``conduction_method = petscoperator`` instead.

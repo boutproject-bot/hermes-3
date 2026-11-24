@@ -16,7 +16,7 @@ repository (the boundary lines come from its `examples/tcv.py`) and the
 TCV-X21 data (https://github.com/SPCData/TCV-X21):
 
 ```bash
-pip install gmsh
+pip install "zoidberg[unstructured]"  # until a release: the commit in ci/requirements.txt
 python create_grid.py --tcv-data /path/to/TCV-X21
 python create_grid.py --tcv-data /path/to/TCV-X21 --zoidberg /path/to/zoidberg
 ```

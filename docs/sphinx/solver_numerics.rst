@@ -400,7 +400,11 @@ The
       (FCI only). It is conservative by construction and has a discrete
       energy estimate. It is the default on unstructured FCI grids whose
       grid file has no ``k2_*`` matrices; ``Original`` is the default on
-      structured grids.
+      structured grids. It replaces the removed top-level option
+      ``use_petsc_operator = true``; unlike that option it excludes the
+      heat flux through the parallel boundaries (the sheath boundary
+      condition removes it), so results with sheaths differ from those of
+      the old option.
 
       On irregular unstructured meshes its parallel divergence is not a
       consistent discretisation: the operator error does not converge, and
