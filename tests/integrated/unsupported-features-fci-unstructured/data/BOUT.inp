@@ -21,6 +21,7 @@ R = field3d
 Z = field3d
 
 [solver]
+type = pvode
 mxstep = 10000
 rtol = 1e-6
 atol = 1e-10

@@ -18,6 +18,7 @@ type = fci
 type = precomputed
 
 [solver]
+type = pvode
 mxstep = 100000
 rtol = 1e-9
 atol = 1e-12

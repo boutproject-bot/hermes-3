@@ -20,6 +20,7 @@ type = precomputed
 Z = field3d
 
 [solver]
+type = pvode
 mxstep = 100000
 rtol = 1e-10
 atol = 1e-14
