@@ -17,10 +17,12 @@ its `examples/tcv.py`, which that commit makes importable) and the TCV-X21
 data (https://github.com/SPCData/TCV-X21):
 
 ```bash
-pip install "zoidberg[unstructured]"  # until a release: the commit in ci/requirements.txt
+pip install -e "/path/to/zoidberg[unstructured]"  # the checkout
 python create_grid.py --tcv-data /path/to/TCV-X21
-python create_grid.py --tcv-data /path/to/TCV-X21 --zoidberg /path/to/zoidberg
 ```
+
+Without the editable install, give the checkout with `--zoidberg
+/path/to/zoidberg`.
 
 The mesh is graded: 1 mm at the outer line, growing to 4 mm at 12 mm from it
 (`--wall-size`, `--wall-distance`, `--mesh-size`), so that the layer next to

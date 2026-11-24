@@ -100,8 +100,8 @@ if abs(Pe[0] - Peval) > tol:
     success = False
 
 
-# Physics checks of ../1D-golden-answer-fci, copied unchanged:
-# Physics checks, in separate runs so that the golden run above is
+# Physics checks as in ../1D-golden-answer-fci (../fci_balance_utils.py),
+# in separate runs so that the golden run above is
 # unchanged. The sheath fluxes are rebuilt from the cell values with the
 # formulas of sheath_boundary_fci (limitFree extrapolation, mode 1, and the
 # smoothed Bohm speed), and the saved ddt() fields give instantaneous

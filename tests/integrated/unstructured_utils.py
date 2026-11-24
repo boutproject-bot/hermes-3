@@ -60,7 +60,9 @@ def _rewrite(value: str):
 def make_unstructured_input(
     structured_test: str, xu: str, zu: str, here: Path, dirichlet_nodes: bool = False
 ):
-    """Write ``here/data/BOUT.inp`` from ``../<structured_test>/data/BOUT.inp``.
+    """Write ``here/data/BOUT.inp`` from ``../<structured_test>/data/BOUT.inp``,
+    with the precomputed XZ interpolation, the index coordinates rewritten in
+    grid variables and ``solver:type = pvode`` unless a solver type is set.
 
     Parameters
     ----------

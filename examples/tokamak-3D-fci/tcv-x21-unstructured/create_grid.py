@@ -17,9 +17,9 @@ line are sheath boundary points.
 Requires zoidberg with ``zoidberg.unstructured`` and gmsh (``pip install
 "zoidberg[unstructured]"``; until a release, the commit pinned in
 ``ci/requirements.txt``), a checkout of that zoidberg commit (for
-``examples/tcv.py``) and the TCV-X21
-data (https://github.com/SPCData/TCV-X21). Existing files are kept unless
-``-f`` is given.
+``examples/tcv.py``) and the TCV-X21 data
+(https://github.com/SPCData/TCV-X21). Existing files are kept unless ``-f``
+is given.
 """
 
 import argparse

@@ -403,8 +403,9 @@ The
       structured grids. It replaces the removed top-level option
       ``use_petsc_operator = true``; that option counted half of the heat
       flux through the parallel boundaries, ``petscoperator`` excludes it
-      (the sheath boundary condition removes it), so results with sheaths
-      differ from those of the old option.
+      (the sheath boundary condition removes it), so results differ from
+      those of the old option wherever the gradient at a parallel boundary
+      is not zero.
 
       On irregular unstructured meshes its parallel divergence is not a
       consistent discretisation: the operator error does not converge, and

@@ -13,8 +13,8 @@ unstructured grid.
 
 # Grid generation
 
-The grid comes from zoidberg's `examples/tcv.py` (branch `tcv-example`), which needs the TCV-X21
-data (https://github.com/SPCData/TCV-X21: the GEQDSK file of shot 65402 and
+The grid comes from zoidberg's `examples/tcv.py` (branch `tcv-example`),
+which needs the TCV-X21 data (https://github.com/SPCData/TCV-X21: the GEQDSK file of shot 65402 and
 the divertor polygon). Set `tcv_datafolderpath` (the TCV-X21 repository) and
 `write_folder` (this directory) in the script and run it:
 
