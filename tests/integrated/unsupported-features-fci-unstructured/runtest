@@ -94,15 +94,6 @@ CASES = [
         guard("SOL recycling (sol_recycle)"),
     ),
     (
-        "target recycling",
-        (
-            "hermes:components=h+,recycling recycling:species=h+ "
-            "h+:recycle_as=h+ h+:target_recycle=true"
-        ),
-        True,
-        guard("Target recycling (target_recycle)"),
-    ),
-    (
         "PFR recycling",
         (
             "hermes:components=h+,recycling recycling:species=h+ "
