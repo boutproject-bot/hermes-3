@@ -45,6 +45,12 @@ CASES = [
         guard("neutral_mixed:nonorthogonal_operators"),
     ),
     (
+        "neutral_mixed freeze_low_density",
+        "hermes:components=h+,d d:type=neutral_mixed d:AA=2 d:freeze_low_density=true",
+        True,
+        guard("neutral_mixed:freeze_low_density"),
+    ),
+    (
         "classical_diffusion",
         "hermes:components=h+,classical_diffusion",
         True,
