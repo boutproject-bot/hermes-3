@@ -109,16 +109,31 @@ def main():
     grid = UnstructuredGrid(planes, ycoords, YPERIOD, dirichlet_walls=True)
     # Near-isotropic gmsh meshes: 4 extra nodes in the face-gradient fits are
     # as accurate as the default 16 and need about a quarter fewer nonzeros
-    data, stats = build_grid_data(grid, field, dagp_extra=4, processes=args.processes)
+    # The walls are flux surfaces, so there are no parallel boundaries: pin the
+    # wall options (do not rely on the zoidberg defaults)
+    data, stats = build_grid_data(
+        grid,
+        field,
+        dagp_extra=4,
+        processes=args.processes,
+        map_walls=True,
+        near_wall_hits=False,
+        perp_walls=True,
+    )
     print(f"  {stats}")
-    # Field lines from evolving nodes that leave the domain get parallel
-    # boundary conditions; with flux-surface walls there should be none
+    # Field lines from evolving nodes that leave the domain would get parallel
+    # boundary conditions; with flux-surface walls there must be none
     # (the hit counts in stats include the non-evolved wall nodes)
     evolving = slice(grid.MXG, grid.nx - grid.MXG)
     for name in ("forward", "backward"):
         xt = data[f"{name}_xt_prime"][evolving]
         n_hits = int(np.sum((xt < 0) | (xt >= grid.nx)))
         print(f"  {name} wall hits from evolving nodes: {n_hits}")
+        if n_hits:
+            raise RuntimeError(
+                f"{n_hits} {name} wall hits from evolving nodes: the Dommaschk "
+                "example must have no parallel boundaries"
+            )
     data["xs"] = grid.to3d([radial_coordinate(p) for p in planes])
     # Common radial label of the structured and unstructured examples (the
     # initial profile): distances to the traced flux surfaces

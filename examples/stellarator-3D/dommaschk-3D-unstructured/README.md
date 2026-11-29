@@ -25,7 +25,9 @@ surface), takes about 210 s on one process and about 90 s with
 `--processes 4`, needs about 1.5 GB of memory at peak (both including the
 `k2_*` matrices, see below) and writes the 524 MB file
 `dommaschk_unstructured_8_0.003.fci.nc`. It also writes the radial label
-`flux_label` used for the initial profile (see below).
+`flux_label` used for the initial profile (see below). The script pins the
+zoidberg wall options and fails if any evolving node has a parallel boundary
+(wall hit); the walls are flux surfaces, so there are none.
 
 The unknowns sit at the centroids of their dual cells, which gives second-order
 perpendicular diffusion on the unrelaxed gmsh mesh. The wall nodes are stored in
