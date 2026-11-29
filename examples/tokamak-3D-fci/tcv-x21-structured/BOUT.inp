@@ -78,8 +78,12 @@ bndry_par_all = parallel_neumann_o2
 function = 0.1 + 0.9 * exp(-((psin:function - 0.93) / 0.08)^2)
 
 flux = 1e22
-# Source at the core boundary
-source = flux * exp(-((psin:function - 0.93) / 0.02)^2) / 50
+# Source centred between the core boundary (psin = 0.93) and the separatrix,
+# not on the core boundary: there the unstructured grid has fewer cells than
+# the structured one (its first evolving nodes lie one mesh spacing inside
+# the Dirichlet wall nodes). As a function of psin it also covers the
+# private flux region.
+source = flux * exp(-((psin:function - 0.965) / 0.02)^2) / 50
 
 [NVh+]
 bndry_xin = dirichlet(0.0)
