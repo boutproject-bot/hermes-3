@@ -39,10 +39,16 @@ CASES = [
         INDEX_COORDINATE,
     ),
     (
-        "neutral_mixed",
-        "hermes:components=h+,d d:type=neutral_mixed d:AA=2",
+        "neutral_mixed nonorthogonal_operators",
+        "hermes:components=h+,d d:type=neutral_mixed d:AA=2 d:nonorthogonal_operators=true",
         True,
-        guard("Component neutral_mixed"),
+        guard("neutral_mixed:nonorthogonal_operators"),
+    ),
+    (
+        "neutral_mixed freeze_low_density",
+        "hermes:components=h+,d d:type=neutral_mixed d:AA=2 d:freeze_low_density=true",
+        True,
+        guard("neutral_mixed:freeze_low_density"),
     ),
     (
         "classical_diffusion",
@@ -92,15 +98,6 @@ CASES = [
         ),
         True,
         guard("SOL recycling (sol_recycle)"),
-    ),
-    (
-        "target recycling",
-        (
-            "hermes:components=h+,recycling recycling:species=h+ "
-            "h+:recycle_as=h+ h+:target_recycle=true"
-        ),
-        True,
-        guard("Target recycling (target_recycle)"),
     ),
     (
         "PFR recycling",
