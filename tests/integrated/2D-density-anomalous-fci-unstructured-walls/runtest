@@ -17,7 +17,7 @@ from numpy import abs, array, log, max, mean, sqrt
 
 this_dir = Path(__file__).resolve().parent
 sys.path.append(str(this_dir.parent))
-from unstructured_utils import evolving_nodes, make_unstructured_input
+from unstructured_utils import evolving_nodes, make_unstructured_input, wall_nodes
 
 # BOUT++ index coordinates x, z of the structured grid (R in [1.5, 2.5],
 # Z periodic with period 1) in terms of the unstructured grid geometry
@@ -38,6 +38,9 @@ def gridname(ny):
 
 # List of NY values to use
 nylist = [16, 32]
+
+# Evolving nodes per plane of the grids (from create_unstructured_grids.py)
+evolving_per_plane = {16: 240, 32: 992}
 
 nout = 20
 timestep = 1e7 / nout
@@ -67,7 +70,15 @@ for ny in nylist:
     # Collect data
     for var in varnames:
         E = collect("E_" + var, tind=[nout, nout], path="data", info=False)
-        E = E[:, evolving_nodes(gridname(ny))]  # (t, node, z), without walls
+        evolving = evolving_nodes(gridname(ny))
+        # The wall selection must not be empty, and must leave exactly the
+        # evolving nodes
+        assert wall_nodes(gridname(ny)).sum() > 0, "grid has no wall nodes"
+        assert evolving.sum() == evolving_per_plane[ny] * evolving.shape[1], (
+            f"{evolving.sum()} evolving nodes, expected "
+            f"{evolving_per_plane[ny] * evolving.shape[1]}"
+        )
+        E = E[:, evolving]  # (t, node, z), without walls
 
         l2 = sqrt(mean(E**2))
         linf = max(abs(E))
