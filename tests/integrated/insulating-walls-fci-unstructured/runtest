@@ -20,6 +20,9 @@ from boututils.run_wrapper import launch_safe, shell
 from zoidberg.field import Slab
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes
+
 RC, LX, LZ, LY = 2.0, 1.0, 1.0, 2.0 * np.pi
 NX, NY, NZ = 16, 8, 8
 
@@ -63,6 +66,7 @@ def make_grid(name, perp_walls):
         near_wall_hits=True,
         perp_walls=perp_walls,
         k2=False,
+        wall_layout=1,
     )
 
 
@@ -81,13 +85,13 @@ def change(name):
     if status:
         print(f"{name}: run failed\n{out}")
         sys.exit(1)
+    evolving = evolving_nodes(grid)
     with netCDF4.Dataset(grid) as g:
-        mxg = int(g["MXG"][...])
-        dV = np.asarray(g["dy"][:] * g["dagp_us_volume"][:])[mxg:-mxg, :, 0]
+        dV = np.asarray(g["dy"][:] * g["dagp_us_volume"][:])[:, :, 0][evolving]
     result = {}
     for var in ("Nh+", "Ph+"):
         f = collect(var, path=name, info=False, xguards=True, yguards=False)
-        content = np.sum(f[:, mxg:-mxg, :, 0] * dV, axis=(1, 2))
+        content = np.sum(f[:, evolving, 0] * dV, axis=1)
         result[var] = np.max(np.abs(content - content[0])) / content[0]
         print(f"{name}: {var} content changes by {result[var]:.2e} (relative)")
     return result

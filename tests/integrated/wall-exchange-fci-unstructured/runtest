@@ -22,22 +22,20 @@ import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import wall_node
+
 shell("rm -f data/BOUT.dmp.*.nc")
 _, out = launch_safe("../../../hermes-3", nproc=1, pipe=True)
 Path("run.log").write_text(out)
 
 gridfile = "../../../grids/fci_unstructured/US_cyl_walls/US_cyl_walls_16.fci.grid.nc"
 with netCDF4.Dataset(gridfile) as grid:
-    mxg = int(grid["MXG"][...])
     dV = (grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
-    cell = grid["cell_number"][:, :, 0]
-nx = dV.shape[0]
-evolving = np.zeros(dV.shape, dtype=bool)
-evolving[mxg : nx - mxg] = True
-# Wall nodes: x guard cells holding a real node (the others are padding)
-wall = ~evolving & (cell >= 0)
-_, first = np.unique(cell[wall], return_index=True)
-wall_index = tuple(np.argwhere(wall)[first].T)
+node = wall_node(gridfile)
+evolving = node == 0
+# Each wall node is stored once, inside the x range
+wall_index = tuple(np.argwhere(node > 0).T)
 
 
 def get(name):

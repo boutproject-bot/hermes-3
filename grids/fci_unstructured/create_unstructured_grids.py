@@ -4,13 +4,15 @@
 Each grid is the unstructured counterpart of a structured grid made by
 ``grids/create_fci_grids.py``: same magnetic field, same domain, and
 poloidal planes that are triangle meshes stored "nodes along x" (nz = 1).
-See ``zoidberg.unstructured`` for the grid-file contract.
+See ``zoidberg.unstructured`` for the grid-file contract. All grids have
+``wall_layout = 1``: wall nodes inside the x range, selected by the grid
+variable ``wall_node``.
 
     python create_unstructured_grids.py            # Hermes-3 test grids
 
-Existing files are kept unless ``-f`` is given. Every grid uses a fixed
-seed, so regenerating gives identical data (only the random grid_id
-attribute differs).
+Existing files are kept unless ``-f`` is given or they have another
+``wall_layout``. Every grid uses a fixed seed, so regenerating gives
+identical data (only the random grid_id attribute differs).
 """
 
 import argparse
@@ -19,6 +21,7 @@ import os
 import uuid
 from pathlib import Path
 
+import netCDF4
 import numpy as np
 from zoidberg.field import Slab
 from zoidberg.unstructured import (
@@ -57,6 +60,10 @@ class ThisField(Slab):
 RSHIFT = 2.0
 LX = 1.0
 LZ = 1.0
+
+# Dirichlet wall nodes inside the x range (MXG = 1, grid variable wall_node),
+# the only layout Hermes-3 supports
+WALL_LAYOUT = 1
 
 
 def field():
@@ -159,14 +166,26 @@ def annulus_poloidal(mesh_size):
     inner = np.column_stack(
         (RSHIFT + 0.05 + 0.15 * np.cos(th), 0.02 + 0.12 * np.sin(th))
     )
-    (plane,) = gmsh_planes([outer], [inner], mesh_size=mesh_size)
+    (plane,) = gmsh_planes(
+        [outer], [inner], mesh_size=mesh_size, wall_layout=WALL_LAYOUT
+    )
     return plane
+
+
+def file_wall_layout(filename):
+    """wall_layout of an existing grid file (absent: 0)"""
+    with netCDF4.Dataset(filename) as f:
+        if "wall_layout" not in f.variables:
+            return 0
+        return int(f["wall_layout"][...])
 
 
 def write(filename, force, build):
     if filename.exists() and not force:
-        print(filename, "exists")
-        return
+        if file_wall_layout(filename) == WALL_LAYOUT:
+            print(filename, "exists")
+            return
+        print(filename, "exists with another wall_layout: regenerating")
     tmpname = filename.parent / f".{uuid.uuid4()}.nc"
     build(str(tmpname))
     os.replace(tmpname, filename)
@@ -198,6 +217,7 @@ def main():
                 Ly=2.0 * np.pi,
                 k2=True,
                 dirichlet_walls=False,
+                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -215,6 +235,7 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=False,
+                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -231,6 +252,7 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=True,
+                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -249,6 +271,7 @@ def main():
                 Ly=100.0,
                 walls_y=True,
                 dirichlet_walls=False,
+                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -260,7 +283,9 @@ def main():
         folder / "US_closed_16.fci.grid.nc",
         args.force,
         # K2 (no walls): its conservation is tested as the default method
-        lambda fn: make_test_grid("bout_mms", 16, filename=fn, k2=True),
+        lambda fn: make_test_grid(
+            "bout_mms", 16, filename=fn, k2=True, wall_layout=WALL_LAYOUT
+        ),
     )
 
     folder = here / "US_cyl_walls"
@@ -273,7 +298,11 @@ def main():
         folder / "US_cyl_walls_16.fci.grid.nc",
         args.force,
         lambda fn: make_test_grid(
-            "bout_mms_cyl_sheared", 16, filename=fn, dirichlet_walls=True
+            "bout_mms_cyl_sheared",
+            16,
+            filename=fn,
+            dirichlet_walls=True,
+            wall_layout=WALL_LAYOUT,
         ),
     )
 
@@ -293,6 +322,7 @@ def main():
                     ny=1,
                     Ly=2.0 * np.pi,
                     dirichlet_walls=True,
+                    wall_layout=WALL_LAYOUT,
                 ),
             )
 

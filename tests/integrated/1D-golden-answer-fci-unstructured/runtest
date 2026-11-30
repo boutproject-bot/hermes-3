@@ -19,7 +19,7 @@ from numpy import abs
 this_dir = Path(__file__).resolve().parent
 sys.path.append(str(this_dir.parent))
 from fci_balance_utils import check_case
-from unstructured_utils import make_unstructured_input
+from unstructured_utils import evolving_nodes, make_unstructured_input
 
 make_unstructured_input(
     "1D-golden-answer-fci",
@@ -55,16 +55,18 @@ _, out = launch_safe(cmd, nproc=nproc, pipe=True)
 success = True
 
 
-# Average over the interior nodes (x guard cells are padding)
-Pi = np.mean(
-    collect("Ph+", tind=[nout, nout], path="data", info=False)[-1][1:-1], axis=(0, 2)
-)
-Pe = np.mean(
-    collect("Pe", tind=[nout, nout], path="data", info=False)[-1][1:-1], axis=(0, 2)
-)
-Ni = np.mean(
-    collect("Nh+", tind=[nout, nout], path="data", info=False)[-1][1:-1], axis=(0, 2)
-)
+# Average over the evolving nodes of each poloidal plane (nz = 1)
+evolving = evolving_nodes(gridfile)
+
+
+def node_mean(name):
+    f = collect(name, tind=[nout, nout], path="data", info=False)[-1, :, :, 0]
+    return np.sum(np.where(evolving, f, 0.0), axis=0) / np.sum(evolving, axis=0)
+
+
+Pi = node_mean("Ph+")
+Pe = node_mean("Pe")
+Ni = node_mean("Nh+")
 
 tol = 1e-4
 
