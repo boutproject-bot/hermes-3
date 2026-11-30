@@ -11,8 +11,8 @@ at one output time:
         UNSTRUCTURED_RUN UNSTRUCTURED_GRID [--time T] [--bins N] [--tol TOL]
 
 The run directories hold the BOUT.dmp.*.nc files. Volumes: J dx dy dz on the
-structured grid, dy * dagp_us_volume on the unstructured grid (wall nodes in
-the x guard cells are excluded). The checked quantity is the binned change
+structured grid, dy * dagp_us_volume on the unstructured grid (only the
+evolving nodes, ``wall_node == 0``; the grid needs ``wall_layout = 1``). The checked quantity is the binned change
 since t = 0: the cells of the two grids sit at different labels inside a bin,
 so the binned profiles differ already at t = 0 (up to 0.021 in the edge
 bins); the change removes this sampling difference. The exit status is 1 if a
@@ -49,13 +49,11 @@ def structured(run, grid):
 
 def unstructured(run, grid):
     with netCDF4.Dataset(grid) as g:
-        mxg = int(g["MXG"][...])
+        if "wall_node" not in g.variables:
+            raise ValueError(f"{grid}: no wall_node (regenerate with wall_layout = 1)")
         dV = (g["dy"][:] * g["dagp_us_volume"][:])[:, :, 0]
-        cell = np.asarray(g["cell_number"][:, :, 0])
+        evolving = np.asarray(g["wall_node"][:, :, 0]) == 0
         label = np.asarray(g["flux_label"][:])[:, :, 0]
-    evolving = np.zeros(dV.shape, bool)
-    evolving[mxg:-mxg] = True
-    evolving &= cell >= 0
     get = lambda n: collect(n, path=run, info=False, xguards=True, yguards=False)[
         ..., 0
     ]

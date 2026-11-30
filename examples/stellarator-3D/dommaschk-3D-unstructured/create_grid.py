@@ -102,11 +102,14 @@ def main():
     outer = flux_surface_curves(field, ycoords, A2, 400, lines[1])
 
     print("Meshing the poloidal planes with gmsh")
-    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size)
+    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size, wall_layout=1)
     print(f"  {planes[0].n_nodes} nodes per plane")
 
     print("Computing maps, operators and metric")
-    grid = UnstructuredGrid(planes, ycoords, YPERIOD, dirichlet_walls=True)
+    # wall_layout=1: the wall nodes lie inside the x range (MXG = 1)
+    grid = UnstructuredGrid(
+        planes, ycoords, YPERIOD, dirichlet_walls=True, wall_layout=1
+    )
     # Near-isotropic gmsh meshes: 4 extra nodes in the face-gradient fits are
     # as accurate as the default 16 and need about a quarter fewer nonzeros
     # The walls are flux surfaces, so there are no parallel boundaries: pin the
@@ -124,7 +127,7 @@ def main():
     # Field lines from evolving nodes that leave the domain would get parallel
     # boundary conditions; with flux-surface walls there must be none
     # (the hit counts in stats include the non-evolved wall nodes)
-    evolving = slice(grid.MXG, grid.nx - grid.MXG)
+    evolving = data["wall_node"] == 0
     for name in ("forward", "backward"):
         xt = data[f"{name}_xt_prime"][evolving]
         n_hits = int(np.sum((xt < 0) | (xt >= grid.nx)))

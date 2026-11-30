@@ -30,9 +30,9 @@ zoidberg wall options and fails if any evolving node has a parallel boundary
 (wall hit); the walls are flux surfaces, so there are none.
 
 The unknowns sit at the centroids of their dual cells, which gives second-order
-perpendicular diffusion on the unrelaxed gmsh mesh. The wall nodes are stored in
-the x guard cells (`MXG` = 424 here), so with `NXPE > 1` each processor needs at
-least `MXG` nodes; BOUT++ chooses a valid split automatically.
+perpendicular diffusion on the unrelaxed gmsh mesh. The grid has
+`wall_layout = 1`: the wall nodes lie inside the x range with the evolving
+nodes (grid variable `wall_node`), and `MXG = 1`.
 
 # Differences in the input file
 

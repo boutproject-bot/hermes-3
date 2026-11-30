@@ -111,6 +111,7 @@ def main():
         mesh_size=args.mesh_size,
         wall_size=args.wall_size,
         wall_distance=args.wall_distance,
+        wall_layout=1,
     )
     print(f"  {planes[0].n_nodes} nodes per plane")
 
@@ -129,6 +130,8 @@ def main():
         map_walls=False,
         near_wall_hits=True,
         processes=args.processes,
+        # The wall nodes lie inside the x range (MXG = 1)
+        wall_layout=1,
     )
     print("Created", filename)
 
