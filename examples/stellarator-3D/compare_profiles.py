@@ -12,13 +12,14 @@ at one output time:
 
 The run directories hold the BOUT.dmp.*.nc files. Volumes: J dx dy dz on the
 structured grid, dy * dagp_us_volume on the unstructured grid (only the
-evolving nodes, ``wall_node == 0``; the grid needs ``wall_layout = 1``). The checked quantity is the binned change
-since t = 0: the cells of the two grids sit at different labels inside a bin,
-so the binned profiles differ already at t = 0 (up to 0.021 in the edge
-bins); the change removes this sampling difference. The exit status is 1 if a
-bin differs by more than ``--tol`` (default 0.015 in normalised pressure; measured 0.0117 for the
-unstructured example with conduction_method = petscoperator) or if both runs
-have no common output time.
+evolving nodes, ``wall_node == 0``; the grid needs ``wall_layout = 1``). The
+checked quantity is the binned change since t = 0: the cells of the two grids
+sit at different labels inside a bin, so the binned profiles differ already at
+t = 0 (up to 0.021 in the edge bins); the change removes this sampling
+difference. The exit status is 1 if a bin differs by more than ``--tol``
+(default 0.015 in normalised pressure; measured 0.0117 for the unstructured
+example with conduction_method = petscoperator) or if both runs have no common
+output time.
 """
 
 import argparse

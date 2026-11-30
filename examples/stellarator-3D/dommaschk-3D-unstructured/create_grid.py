@@ -5,8 +5,9 @@ Same magnetic field and domain as ``../dommaschk-3D/create_grid.py``: the
 region between two traced flux surfaces of a 5-fold symmetric Dommaschk
 field, one field period with 8 poloidal planes. Every poloidal plane is
 meshed independently with gmsh (triangles); the two flux surfaces are
-Dirichlet walls whose nodes are stored in the x guard cells (set them with
-the ``dirichlet_node`` boundary condition). See ``zoidberg.unstructured``
+Dirichlet walls whose nodes are stored with the evolving nodes in the x
+range (``wall_layout = 1``, identified by the grid variable ``wall_node``;
+set them with the ``dirichlet_node`` boundary condition). See ``zoidberg.unstructured``
 for the grid-file contract.
 
     python create_grid.py                  # mesh size 3 mm
