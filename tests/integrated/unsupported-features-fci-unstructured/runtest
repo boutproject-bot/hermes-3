@@ -24,7 +24,9 @@ COLOURING = "Jacobian colouring is not supported on unstructured meshes"
 INDEX_COORDINATE = "uses the index coordinate x or z on an unstructured mesh"
 # Only in the error, not in the warning
 INDEX_ERROR = "or set input:allow_index_coordinates = true"
-WALL_NODES = "stores Dirichlet wall nodes in the x guard cells"
+WALL_NODES = (
+    "holds Dirichlet wall nodes, which only 'dirichlet_node(value)' sets correctly"
+)
 
 # (name, command-line options, expect failure, expected text)
 CASES = [
