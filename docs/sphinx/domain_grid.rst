@@ -110,9 +110,15 @@ independently with ``zoidberg.unstructured`` (``pip install
 "zoidberg[unstructured]"``; until a zoidberg release contains it, the commit
 pinned in ``ci/requirements.txt``; see the example
 ``examples/stellarator-3D/dommaschk-3D-unstructured``). The nodes of a plane
-are stored along x and ``nz = 1``; Dirichlet wall nodes, if the grid has
-them, are stored in the x guard cells. The parallel interpolation weights
-come from the grid file:
+are stored along x and ``nz = 1``. Dirichlet wall nodes, if the grid has
+them, lie inside the x range with the evolving nodes (inner walls first,
+outer walls last; grid variable ``wall_node``: 0 evolving, 1 inner wall,
+2 outer wall), and ``MXG = 1``: the x guard cells are padding. The grid
+must have ``wall_layout = 1``, which current zoidberg always writes; grids
+made by older zoidberg versions (wall nodes in the x guard cells) are
+refused when the mesh is loaded and must be regenerated. The processor
+split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
+parallel interpolation weights come from the grid file:
 
 .. code-block:: ini
 
