@@ -189,8 +189,15 @@ def main():
             args.force,
             # K2 although the unknowns are not the dual-cell centroids: the
             # 1D conduction test measures its order along y
+            # dirichlet_walls=False: keep the grids of the former default
             lambda fn, ny=ny: make_unstructured_grid(
-                fn, slab_y_poloidal(), field(), ny=ny, Ly=2.0 * np.pi, k2=True
+                fn,
+                slab_y_poloidal(),
+                field(),
+                ny=ny,
+                Ly=2.0 * np.pi,
+                k2=True,
+                dirichlet_walls=False,
             ),
         )
 
@@ -200,8 +207,14 @@ def main():
         write(
             folder / f"US_slab_xz_{n}.fci.grid.nc",
             args.force,
+            # dirichlet_walls=False: periodic in R (True would raise)
             lambda fn, n=n: make_unstructured_grid(
-                fn, slab_xz_poloidal(n), field(), ny=1, Ly=2.0 * np.pi
+                fn,
+                slab_xz_poloidal(n),
+                field(),
+                ny=1,
+                Ly=2.0 * np.pi,
+                dirichlet_walls=False,
             ),
         )
 
@@ -227,8 +240,15 @@ def main():
         write(
             folder / f"US_slab_with_BC_{ny}.fci.grid.nc",
             args.force,
+            # dirichlet_walls=False: keep the grids of the former default
             lambda fn, ny=ny: make_unstructured_grid(
-                fn, slab_bc_poloidal(), field(), ny=ny, Ly=100.0, walls_y=True
+                fn,
+                slab_bc_poloidal(),
+                field(),
+                ny=ny,
+                Ly=100.0,
+                walls_y=True,
+                dirichlet_walls=False,
             ),
         )
 
