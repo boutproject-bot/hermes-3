@@ -20,7 +20,7 @@ The script traces the two flux surfaces, meshes each cross-section with gmsh
 (the same number of nodes in every plane, as the grid format stores the nodes
 along x), traces the field lines from every node to the neighbouring planes and
 computes the interpolation and perpendicular-diffusion matrices. With 3 mm it
-gives 6845 nodes per plane (309 and 424 of them on the inner and outer flux
+gives 6844 nodes per plane (309 and 424 of them on the inner and outer flux
 surface), takes about 210 s on one process and about 90 s with
 `--processes 4`, needs about 1.5 GB of memory at peak (both including the
 `k2_*` matrices, see below) and writes the 524 MB file
