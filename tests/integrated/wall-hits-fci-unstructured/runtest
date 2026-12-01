@@ -33,6 +33,9 @@ from boututils.run_wrapper import launch_safe, shell
 from zoidberg.field import Slab
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes, wall_node
+
 RC, LX, LZ, LY = 2.0, 1.0, 1.0, 2.0 * np.pi
 NX, NY, NZ = 16, 32, 8
 GRID_S = "wall_hits_structured.fci.nc"
@@ -95,6 +98,7 @@ def make_unstructured():
         dirichlet_walls=True,
         map_walls=False,
         near_wall_hits=True,
+        wall_layout=1,
     )
 
 
@@ -126,15 +130,13 @@ def summary(path, unstructured):
 
     if unstructured:
         with netCDF4.Dataset(GRID_U) as g:
-            mxg = int(g["MXG"][...])
-            cell = np.asarray(g["cell_number"][:, :, 0])
             dV = np.asarray(g["dy"][:] * g["dagp_us_volume"][:])[:, :, 0]
             R = np.asarray(g["R"][:])[:, :, 0]
         # The wall nodes count with their (Dirichlet) values, so that both
-        # grids average over the same volume
-        evolving = np.zeros(cell.shape, bool)
-        evolving[mxg:-mxg] = True
-        evolving &= cell >= 0
+        # grids average over the same volume; the padding (x guard cells,
+        # wall_node == -1) does not count
+        evolving = evolving_nodes(GRID_U)
+        dV = np.where(wall_node(GRID_U) >= 0, dV, 0.0)
 
         def cells(f):
             return f[..., 0]
@@ -172,7 +174,8 @@ def summary(path, unstructured):
 
 # Thresholds: about twice the measured differences, at least 0.02 (volume
 # averages below 0.001, 0.009, 0.011; losses below 0.001, 0.040, 0.077;
-# electron sheath sink 0.083; profiles 0.026, 0.026). Without the two
+# electron sheath sink 0.083; profiles 0.026, 0.026; all with the x guard
+# padding excluded from the volume, 0.94 % of it). Without the two
 # zoidberg options the Pe profiles differ by 0.21; with the earlier rule for
 # wall hits (nearest node on the wall) the electron sheath sink differs by
 # 0.43.

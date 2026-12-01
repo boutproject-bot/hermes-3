@@ -8,8 +8,9 @@ outboard midplane at R = 1.09 m and an outer line made of two flux surfaces
 and two straight divertor plates, 1/16 of the torus with 2 poloidal planes.
 Every poloidal plane is meshed independently with gmsh, graded from a fine
 spacing at the outer line to a coarser one inside; both lines are Dirichlet
-walls whose nodes are stored in the x guard cells (set them with the
-``dirichlet_node`` boundary condition). Field lines that end on the outer
+walls whose nodes are stored with the evolving nodes in the x range
+(``wall_layout = 1``, identified by the grid variable ``wall_node``; set them
+with the ``dirichlet_node`` boundary condition). Field lines that end on the outer
 line are sheath boundary points.
 
     python create_grid.py --tcv-data /path/to/TCV-X21
@@ -111,6 +112,7 @@ def main():
         mesh_size=args.mesh_size,
         wall_size=args.wall_size,
         wall_distance=args.wall_distance,
+        wall_layout=1,
     )
     print(f"  {planes[0].n_nodes} nodes per plane")
 
@@ -129,6 +131,8 @@ def main():
         map_walls=False,
         near_wall_hits=True,
         processes=args.processes,
+        # The wall nodes lie inside the x range (MXG = 1)
+        wall_layout=1,
     )
     print("Created", filename)
 

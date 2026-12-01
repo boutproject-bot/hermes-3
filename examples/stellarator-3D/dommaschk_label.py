@@ -109,7 +109,11 @@ def add_to_grid(filename, label):
         if "flux_label" not in grid.variables:
             grid.createVariable("flux_label", "f8", grid["R"].dimensions)
         grid["flux_label"][:] = s
-        evolving = s[int(grid["MXG"][...]) : R.shape[0] - int(grid["MXG"][...])]
+        if "wall_node" in grid.variables:  # unstructured
+            evolving = s[np.asarray(grid["wall_node"][:]) == 0]
+        else:
+            mxg = int(grid["MXG"][...])
+            evolving = s[mxg : R.shape[0] - mxg]
         print(f"{filename}: flux_label in [{evolving.min():.4f}, {evolving.max():.4f}]")
 
 

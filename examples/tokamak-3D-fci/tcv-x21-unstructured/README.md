@@ -37,9 +37,9 @@ isotropic 4 mm mesh is cheaper but makes this layer 4 to 10 times thicker.
 The grid is built with `map_walls=False` and `near_wall_hits=True`: heat
 carried along the field lines leaves through the walls only via the sheath,
 and end points between the last plasma nodes and the wall are sheath points,
-as end points beyond the last cell centre on the structured grid. The wall
-nodes are stored in the x guard cells (`MXG` = 2574 here), so with
-`NXPE > 1` each processor needs at least `MXG` nodes.
+as end points beyond the last cell centre on the structured grid. The grid
+has `wall_layout = 1`: the wall nodes lie inside the x range with the
+evolving nodes (grid variable `wall_node`), and `MXG = 1`.
 
 # Differences in the input file
 

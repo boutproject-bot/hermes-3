@@ -10,22 +10,40 @@ from pathlib import Path
 
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
-from numpy import abs, max, min
+from numpy import abs, all, max, min
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import wall_node
+
+gridfile = "../../../grids/fci_unstructured/US_annulus/US_annulus_32.fci.grid.nc"
 
 shell("rm -f data/BOUT.dmp.*.nc")
-_, out = launch_safe("../../../hermes-3", nproc=1, pipe=True)
+_, out = launch_safe(f"../../../hermes-3 mesh:file={gridfile}", nproc=1, pipe=True)
 Path("run.log").write_text(out)
 
-mxg = int(collect("MXG", path="data", info=False))
-N = collect("Nh+", path="data", info=False)[:, mxg:-mxg]
-lo, hi = min(N, axis=(1, 2, 3)), max(N, axis=(1, 2, 3))
+# US_annulus_32 has 603 evolving and 113 wall nodes per plane
+wn = wall_node(gridfile)
+evolving, walls = wn == 0, wn > 0
+ny = wn.shape[1]
+assert walls.any(), "grid has no wall nodes"
+assert evolving.sum() == 603 * ny, f"{evolving.sum()} evolving nodes, not {603 * ny}"
+assert walls.sum() == 113 * ny, f"{walls.sum()} wall nodes, not {113 * ny}"
+
+Nall = collect("Nh+", path="data", info=False)
+# The wall nodes hold exactly their Dirichlet values (inner 1, outer 0.1)
+walls_ok = all(Nall[:, wn == 1] == 1.0) and all(Nall[:, wn == 2] == 0.1)
+
+# Evolving nodes only: the Dirichlet wall nodes hold the bounds themselves
+N = Nall[:, evolving]
+lo, hi = min(N, axis=(1, 2)), max(N, axis=(1, 2))
 change = max(abs(N[-1] - N[0]))
 for t, (a, b) in enumerate(zip(lo, hi)):
     print(f"output {t}: min {a:.6f} max {b:.6f}")
+print(f"Wall nodes at their Dirichlet values: {walls_ok}")
 print(f"Largest change of the profile: {change:.3f}")
 
 tol = 1e-3
-success = min(lo) >= 0.1 * (1 - tol) and max(hi) <= 1.0 * (1 + tol) and change > 0.05
+success = walls_ok and min(lo) >= 0.1 * (1 - tol) and max(hi) <= 1.0 * (1 + tol) and change > 0.05
 if success:
     print(" => Test passed")
     sys.exit(0)

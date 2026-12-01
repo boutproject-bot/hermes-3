@@ -521,6 +521,10 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     conduction-conservation-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Two ranks split in x: K2 conduction with Dirichlet walls, 1 vs 2 ranks
+  hermes_add_integrated_test(
+    conduction-walls-fci-unstructured-np2 REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
   # Solver work of an unstructured run against its structured counterpart
   hermes_add_integrated_test(
     solver-statistics-fci-unstructured GENERATES_INPUT REQUIRES

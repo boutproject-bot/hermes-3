@@ -12,11 +12,19 @@ run time, so the two tests can never drift apart. Changes:
   ``zu``, which are defined from the grid coordinates ``R`` and ``Z`` via
   ``[input:grid_variables]``. Each rewritten expression is checked numerically
   against the original.
+
+The grids have ``wall_layout = 1``: every node, Dirichlet wall nodes
+included, lies in the x range ``xstart..xend``, and the x guard cells
+(``MXG = 1``) are padding. Select nodes by the grid variable ``wall_node``
+(0 evolving, 1 inner wall, 2 outer wall, -1 padding) with
+:func:`wall_node`, :func:`evolving_nodes` and :func:`wall_nodes`, not by
+slicing off guard cells.
 """
 
 import re
 from pathlib import Path
 
+import netCDF4
 import numpy as np
 import sympy as sp
 from boutdata.mms import exprToStr
@@ -25,6 +33,38 @@ _KEY_VALUE = re.compile(r"^(\s*)([^\s=#\[]+)(\s*=\s*)(.*?)(\s*(?:#.*)?)$")
 _SECTION = re.compile(r"^\s*\[([^\]]+)\]")
 
 X, Y, Z, T = sp.symbols("x y z t")
+
+
+def wall_node(gridfile):
+    """Return the ``wall_node`` variable of an unstructured grid file as an
+    integer (x, y) array, x guard cells included (as collected with
+    ``xguards=True``), y guard cells excluded: 0 evolving node, 1 inner wall
+    node, 2 outer wall node, -1 padding.
+
+    Raises ValueError unless the grid has ``wall_layout = 1``.
+    """
+    with netCDF4.Dataset(gridfile) as grid:
+        layout = int(grid["wall_layout"][...]) if "wall_layout" in grid.variables else 0
+        if layout != 1:
+            raise ValueError(
+                f"{gridfile} has wall_layout = {layout}: the unstructured tests "
+                "need wall_layout = 1 (regenerate the grid)"
+            )
+        node = np.asarray(grid["wall_node"][:])
+    # Unstructured grids have nz = 1
+    return node[:, :, 0]
+
+
+def evolving_nodes(gridfile):
+    """Boolean (x, y) mask of the evolving nodes of ``gridfile``, see
+    :func:`wall_node`."""
+    return wall_node(gridfile) == 0
+
+
+def wall_nodes(gridfile):
+    """Boolean (x, y) mask of the Dirichlet wall nodes of ``gridfile``, see
+    :func:`wall_node`."""
+    return wall_node(gridfile) > 0
 XU, ZU = sp.symbols("xu zu")
 
 
@@ -74,9 +114,9 @@ def make_unstructured_input(
     here : Path
         Directory of the unstructured test
     dirichlet_nodes : bool
-        Grid has Dirichlet wall nodes in the x guard cells: use the
-        ``dirichlet_node`` boundary condition (value at each guard cell)
-        instead of ``dirichlet`` (value half way to the interior)
+        Grid has Dirichlet wall nodes: use the ``dirichlet_node`` boundary
+        condition (value at each wall node) instead of ``dirichlet`` (value
+        half way to the interior)
     """
     source = here.parent / structured_test / "data" / "BOUT.inp"
     lines = source.read_text().splitlines()

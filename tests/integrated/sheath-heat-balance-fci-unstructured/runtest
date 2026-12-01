@@ -16,6 +16,9 @@ import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes
+
 shell("rm -f data/BOUT.dmp.*.nc")
 _, out = launch_safe("../../../hermes-3", nproc=1, pipe=True)
 Path("run.log").write_text(out)
@@ -23,20 +26,21 @@ Path("run.log").write_text(out)
 gridfile = (
     "../../../grids/fci_unstructured/US_slab_with_BC/US_slab_with_BC_256.fci.grid.nc"
 )
+evolving = evolving_nodes(gridfile)
 with netCDF4.Dataset(gridfile) as grid:
-    mxg = int(grid["MXG"][...])
-    dV = (grid["dy"][:] * grid["dagp_us_volume"][:])[mxg:-mxg, :, 0]
+    dV = (grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0][evolving]
 
 
 def get(name):
-    return collect(name, path="data", info=False, xguards=False, yguards=False)[..., 0]
+    f = collect(name, path="data", info=False, xguards=True, yguards=False)
+    return f[:, evolving, 0]
 
 
 t = collect("t_array", path="data", info=False)
 P = get("Pe") + get("Ph+")
 E = get("Ee_sheath") + get("Eh+_sheath")
-W = 1.5 * np.sum(P * dV, axis=(1, 2))
-sink = np.sum(E * dV, axis=(1, 2))
+W = 1.5 * np.sum(P * dV, axis=1)
+sink = np.sum(E * dV, axis=1)
 
 # Change of W between outputs against the trapezoidal integral of the sinks
 dW = np.diff(W)

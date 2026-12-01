@@ -21,6 +21,7 @@ from numpy import abs
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from fci_balance_utils import check_case
+from unstructured_utils import evolving_nodes
 
 grid_s = "../../../grids/slab_with_BC/MMS_straight_slab_8_256_4_True.fci.grid.nc"
 grid_u = (
@@ -41,15 +42,18 @@ def profiles():
         vol_s = np.asarray(d["J"][:] * d["dx"][:] * d["dz"][:])[mxg:-mxg, 0, :]
     with netCDF4.Dataset(grid_s) as g:
         r_s = np.asarray(g["R"][:])[mxg:-mxg, 0, 0]
+    # This grid has no x walls: the same evolving nodes in every plane
+    evolving = evolving_nodes(grid_u)
+    assert (evolving == evolving[:, :1]).all()
+    nodes = evolving[:, 0]
     with netCDF4.Dataset(grid_u) as g:
-        mxg_u = int(g["MXG"][...])  # x guard cells are padding
-        r_u = np.asarray(g["R"][:])[mxg_u:-mxg_u, 0, 0]
-        vol_u = np.asarray(g["dagp_us_volume"][:])[mxg_u:-mxg_u, 0, 0]
+        r_u = np.asarray(g["R"][:])[nodes, 0, 0]
+        vol_u = np.asarray(g["dagp_us_volume"][:])[nodes, 0, 0]
 
     for var in ("Nh+", "Ph+", "Pe", "NVh+"):
         s = collect(var, path="structured", tind=-1, info=False, xguards=False)[-1]
         u = collect(var, path="unstructured", tind=-1, info=False)[-1]
-        u = u[mxg_u:-mxg_u, :, 0]
+        u = u[nodes, :, 0]
         y_s = np.einsum("xyz,xz->y", s, vol_s) / vol_s.sum()
         y_u = np.einsum("xy,x->y", u, vol_u) / vol_u.sum()
         dy = np.max(abs(y_u - y_s)) / np.max(abs(y_s))

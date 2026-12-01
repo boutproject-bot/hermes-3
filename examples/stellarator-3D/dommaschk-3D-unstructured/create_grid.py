@@ -5,8 +5,9 @@ Same magnetic field and domain as ``../dommaschk-3D/create_grid.py``: the
 region between two traced flux surfaces of a 5-fold symmetric Dommaschk
 field, one field period with 8 poloidal planes. Every poloidal plane is
 meshed independently with gmsh (triangles); the two flux surfaces are
-Dirichlet walls whose nodes are stored in the x guard cells (set them with
-the ``dirichlet_node`` boundary condition). See ``zoidberg.unstructured``
+Dirichlet walls whose nodes are stored with the evolving nodes in the x
+range (``wall_layout = 1``, identified by the grid variable ``wall_node``;
+set them with the ``dirichlet_node`` boundary condition). See ``zoidberg.unstructured``
 for the grid-file contract.
 
     python create_grid.py                  # mesh size 3 mm
@@ -102,11 +103,14 @@ def main():
     outer = flux_surface_curves(field, ycoords, A2, 400, lines[1])
 
     print("Meshing the poloidal planes with gmsh")
-    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size)
+    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size, wall_layout=1)
     print(f"  {planes[0].n_nodes} nodes per plane")
 
     print("Computing maps, operators and metric")
-    grid = UnstructuredGrid(planes, ycoords, YPERIOD, dirichlet_walls=True)
+    # wall_layout=1: the wall nodes lie inside the x range (MXG = 1)
+    grid = UnstructuredGrid(
+        planes, ycoords, YPERIOD, dirichlet_walls=True, wall_layout=1
+    )
     # Near-isotropic gmsh meshes: 4 extra nodes in the face-gradient fits are
     # as accurate as the default 16 and need about a quarter fewer nonzeros
     # The walls are flux surfaces, so there are no parallel boundaries: pin the
@@ -124,7 +128,7 @@ def main():
     # Field lines from evolving nodes that leave the domain would get parallel
     # boundary conditions; with flux-surface walls there must be none
     # (the hit counts in stats include the non-evolved wall nodes)
-    evolving = slice(grid.MXG, grid.nx - grid.MXG)
+    evolving = data["wall_node"] == 0
     for name in ("forward", "backward"):
         xt = data[f"{name}_xt_prime"][evolving]
         n_hits = int(np.sum((xt < 0) | (xt >= grid.nx)))

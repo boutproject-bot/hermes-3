@@ -27,9 +27,13 @@ from boututils.datafile import DataFile
 from boututils.run_wrapper import launch_safe, shell
 from numpy import abs, max, std, sum
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes
+
 gridfile = "../../../grids/fci_unstructured/US_closed/US_closed_16.fci.grid.nc"
 with DataFile(gridfile) as grid:
     area = grid["dagp_us_volume"]
+evolving = evolving_nodes(gridfile)
 
 nproc = 1
 results = {}
@@ -52,15 +56,15 @@ for method in ("petscoperatork2", "petscoperator", "original"):
             for line in settings.splitlines()
         )
 
-    mxg = int(collect("MXG", path="data", info=False))
-    Pe = collect("Pe", path="data", info=False)[:, mxg:-mxg]
+    Pe = collect("Pe", path="data", info=False)[:, evolving]
     dV = (
         collect("J", path="data", info=False)
         * collect("dx", path="data", info=False)
         * collect("dy", path="data", info=False)
         * collect("dz", path="data", info=False)
-    )[mxg:-mxg] * area[mxg:-mxg]
-    energy = sum(Pe * dV, axis=(1, 2, 3))
+        * area
+    )[evolving]
+    energy = sum(Pe * dV, axis=(1, 2))
     drift = max(abs(energy - energy[0])) / energy[0]
     relaxed = std(Pe[-1]) / std(Pe[0])
     results[method] = (drift, relaxed)
