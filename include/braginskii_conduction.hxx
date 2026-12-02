@@ -10,10 +10,6 @@
 #include <bout/field3d.hxx>
 #include <bout/options.hxx>
 
-#if BOUT_HAS_PETSC
-#include <bout/petsc_operators.hxx>
-#endif
-
 #include "component.hxx"
 
 /// Calculates parallel heat conduction due to collisions
@@ -76,15 +72,13 @@ private:
       all_kappa_par_timelim_max; ///< Largest kappa_par the timescale limiter allows
   std::map<std::string, Field3D>
       all_flow_ylow_conduction; ///< Conduction energy flow diagnostics
+  /// Conduction energy source (diagnostics). On unstructured grids it
+  /// includes the values at the Dirichlet wall nodes (RGN_WALL_NODES, grid
+  /// variable wall_node > 0): their (negative) sum is the energy exchanged
+  /// with the walls
+  std::map<std::string, Field3D> all_conduction_source;
   /// Save more diagnostics?
   std::map<std::string, bool> all_diagnose;
-
-  bool use_petsc_operator; ///< Use Petsc operators for parallel heat conduction?
-
-#if BOUT_HAS_PETSC
-  PetscOperators::Parallel
-      petsc_parallel; ///< Petsc parallel operator object used for conduction
-#endif
 
   /// Calculate conduction of energy for each species where this has been turned on.
   ///

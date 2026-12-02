@@ -3,11 +3,15 @@
 # Python script to run and analyse MMS test
 
 import sys
+from pathlib import Path
 
 import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 from numpy import abs
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from fci_balance_utils import check_case
 
 gridpath = "../../../grids/slab_with_BC/"
 
@@ -71,6 +75,42 @@ if abs(Pe[0] - Peval) > tol:
     print("Pe mismatch, error is:", abs(Pe[0] - Peval))
     success = False
 
+
+# Physics checks, in separate runs so that the golden run above is
+# unchanged. The sheath fluxes are rebuilt from the cell values with the
+# formulas of sheath_boundary_fci (limitFree extrapolation, mode 1, and the
+# smoothed Bohm speed), and the saved ddt() fields give instantaneous
+# balances at every output time:
+#   particles:      sum ddt(N) dV = sum S_N dV - wall particle flux
+#   thermal energy: sum 3/2 ddt(P) dV = sum 3/2 S_P dV - 5/2 wall flux of P
+#                   + sum V Grad_par(P) dV   (per species, p_div_v = false)
+# S_P contains the sheath energy sinks and conduction (no boundary flux).
+# The wall Mach number is compared with a reference run with a sharp Bohm
+# condition max(|V|, C) (bohm_smoothing = 0), which measures the bias of the
+# smoothed condition. The dissipative = true variant must close the
+# same balances (the Lax term is switched off at sheath faces).
+BOHM_SMOOTHING = np.sqrt(0.1)  # sheath_boundary_fci default
+
+
+ok_default, mach_default = check_case("balance", "", BOHM_SMOOTHING, args, nproc)
+ok_sharp, mach_sharp = check_case(
+    "balance_sharp_bohm", "sheath_boundary_fci:bohm_smoothing=0", 0.0, args, nproc
+)
+ok_diss, _ = check_case(
+    "balance_dissipative",
+    "h+:dissipative=true e:dissipative=true",
+    BOHM_SMOOTHING,
+    args,
+    nproc,
+)
+success = success and ok_default and ok_sharp and ok_diss
+if ok_default and ok_sharp:
+    bias = mach_default[0] / mach_sharp[0] - 1
+    # Recorded size of the bias: +13.4 %; fails only if it grows
+    print(f"Wall Mach number, smoothed / sharp Bohm condition: {bias * 100:+.1f} %")
+    if bias > 0.2:
+        print("Bias of the smoothed Bohm condition larger than 20 %")
+        success = False
 
 if success:
     print(" => Test passed")
