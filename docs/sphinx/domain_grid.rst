@@ -111,12 +111,39 @@ independently with ``zoidberg.unstructured`` (``pip install
 pinned in ``ci/requirements.txt``; see the example
 ``examples/stellarator-3D/dommaschk-3D-unstructured``). The nodes of a plane
 are stored along x and ``nz = 1``. Dirichlet wall nodes, if the grid has
-them, lie inside the x range with the evolving nodes (inner walls first,
-outer walls last; grid variable ``wall_node``: 0 evolving, 1 inner wall,
-2 outer wall), and ``MXG = 1``: the x guard cells are padding. The grid
-must have ``wall_layout = 1``, which current zoidberg always writes; grids
-made by older zoidberg versions (wall nodes in the x guard cells) are
-refused when the mesh is loaded and must be regenerated. The processor
+them, lie inside the x range with the evolving nodes (grid variable
+``wall_node``: 0 evolving, 1 inner wall, 2 outer wall), and ``MXG = 1``: the
+x guard cells are padding. The grid must have ``wall_layout = 1``, which
+current zoidberg always writes; grids made by older zoidberg versions (wall
+nodes in the x guard cells) are refused when the mesh is loaded and must be
+regenerated.
+
+Where the wall nodes sit along x is recorded in the grid integer
+``wall_placement`` (absent: 0). zoidberg's default, ``wall_placement =
+"spread"`` (written as 1), spreads the wall nodes evenly between the evolving
+nodes, so that every x-chunk of the processor split holds about the same
+number of evolving and of wall nodes. ``"ends"`` (0, also what files without
+the variable mean) puts the inner walls first and the outer walls last. A grid
+without wall nodes is always written with 0. Hermes-3 reads no positions from
+it: the wall nodes are the ones selected by ``wall_node``. Other values are
+refused when the mesh is loaded.
+
+.. warning::
+
+   Dump and restart files are indexed by x, so a restart is only valid on
+   the grid placement it was written with. The mesh writes ``wall_placement``
+   to every dump and restart file, and a restart whose value differs from
+   the grid's (absent: 0) is refused. A restart written on an "ends" grid
+   therefore cannot be continued on the "spread" grid of the same mesh, and
+   the reverse. There is no tool that permutes x in grids or restart files:
+   continue on the grid the run was started on, or regenerate the grid with
+   the same ``wall_placement`` it had (``wall_placement="ends"`` in
+   zoidberg) and keep it, or start again from the new grid. The grid script
+   of the tests, ``grids/fci_unstructured/create_unstructured_grids.py``,
+   regenerates a cached grid whose ``wall_placement`` differs from what it
+   would write now.
+
+The processor
 split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
 parallel interpolation weights come from the grid file:
 
