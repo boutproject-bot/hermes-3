@@ -11,18 +11,24 @@ variable ``wall_node``.
     python create_unstructured_grids.py            # Hermes-3 test grids
 
 Existing files are kept unless ``-f`` is given or they have another
-``wall_layout``. Every grid uses a fixed seed, so regenerating gives
+``wall_layout`` or ``wall_placement`` (absent: 0) than the script would write
+now (the Dirichlet walls are spread along x, ``wall_placement = 1``, unless the
+grid has no walls: 0). Restarts of a grid are refused on a grid with another
+``wall_placement``. Every grid uses a fixed seed, so regenerating gives
 identical data (only the random grid_id attribute differs).
 """
 
 import argparse
 import importlib.util
+import inspect
 import os
 import uuid
 from pathlib import Path
+from unittest import mock
 
 import netCDF4
 import numpy as np
+import zoidberg.unstructured as zu
 from zoidberg.field import Slab
 from zoidberg.unstructured import (
     UnstructuredPoloidalGrid,
@@ -180,12 +186,44 @@ def file_wall_layout(filename):
         return int(f["wall_layout"][...])
 
 
+def file_wall_placement(filename):
+    """wall_placement of an existing grid file (absent: 0)"""
+    with netCDF4.Dataset(filename) as f:
+        if "wall_placement" not in f.variables:
+            return 0
+        return int(f["wall_placement"][...])
+
+
+class _Probe(Exception):
+    pass
+
+
+def expected_wall_placement(build):
+    """wall_placement that ``build`` would write: the grid is constructed (its
+    layout fixes the placement) but the grid data is not computed."""
+
+    def stop(grid, *args, **kwargs):
+        raise _Probe(int(grid.walls_spread))
+
+    # make_test_grid sorts its keyword arguments by this signature
+    stop.__signature__ = inspect.signature(zu.build_grid_data)
+    with mock.patch.object(zu, "build_grid_data", stop):
+        try:
+            build(None)
+        except _Probe as probe:
+            return probe.args[0]
+    raise RuntimeError("build did not construct a zoidberg grid")
+
+
 def write(filename, force, build):
     if filename.exists() and not force:
-        if file_wall_layout(filename) == WALL_LAYOUT:
+        if file_wall_layout(filename) != WALL_LAYOUT:
+            print(filename, "exists with another wall_layout: regenerating")
+        elif file_wall_placement(filename) != expected_wall_placement(build):
+            print(filename, "exists with another wall_placement: regenerating")
+        else:
             print(filename, "exists")
             return
-        print(filename, "exists with another wall_layout: regenerating")
     tmpname = filename.parent / f".{uuid.uuid4()}.nc"
     build(str(tmpname))
     os.replace(tmpname, filename)
