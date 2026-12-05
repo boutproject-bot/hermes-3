@@ -335,6 +335,16 @@ if(HERMES_TESTS)
         PRE_BUILD
         COMMAND ${PYTHON_EXECUTABLE} create_unstructured_grids.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured)
+      # Grid cache logic of create_unstructured_grids.py
+      add_test(
+        NAME grid-cache-fci-unstructured
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured
+        COMMAND
+          ${PYTHON_EXECUTABLE} -m pytest -q -o
+          cache_dir=${CMAKE_CURRENT_BINARY_DIR}/.pytest_cache_grid
+          test_grid_cache.py)
+      set_tests_properties(grid-cache-fci-unstructured PROPERTIES LABELS
+                                                                  integration)
     else()
       set(zoidberg_unstructured_FOUND OFF)
       message(
