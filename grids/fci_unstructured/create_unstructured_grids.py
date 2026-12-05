@@ -203,7 +203,8 @@ def expected_wall_placement(build):
     layout fixes the placement) but the grid data is not computed."""
 
     def stop(grid, *args, **kwargs):
-        raise _Probe(int(grid.walls_spread))
+        # zoidberg before 8d880ca has no walls_spread and writes no wall_placement
+        raise _Probe(int(getattr(grid, "walls_spread", 0)))
 
     # make_test_grid sorts its keyword arguments by this signature
     stop.__signature__ = inspect.signature(zu.build_grid_data)
