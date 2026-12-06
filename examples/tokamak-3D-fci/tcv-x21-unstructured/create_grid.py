@@ -55,6 +55,13 @@ def load_tcv(path):
     return module.tcv_x21
 
 
+def available_cores():
+    """Number of cores this process may use"""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -87,9 +94,10 @@ def main():
     parser.add_argument(
         "--trace-processes",
         type=int,
-        default=min(8, os.cpu_count() or 1),
+        default=min(8, available_cores()),
         help="worker processes for the field-line tracing (identical result); "
-        "they need little memory. Default: the number of cores, at most 8",
+        "they need little memory. Default: the number of available cores, at "
+        "most 8",
     )
     args = parser.parse_args()
 
