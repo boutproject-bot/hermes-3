@@ -14,8 +14,9 @@
 # at R_k = R_IN Q^k with Q = exp(PITCH dy), so that the field line from a
 # node ends exactly on a node of the next plane (the parallel maps are
 # injections, which the test checks; the field lines are traced with the
-# analytic solution because zoidberg's ODE tracer is not accurate enough for
-# zoidberg to recognise the end points as nodes). The lines from the last
+# analytic solution, make_unstructured_grid(field_tracer=...), because
+# zoidberg's ODE tracer is not accurate enough for zoidberg to recognise the
+# end points as nodes). The lines from the last
 # evolving column hit the outer wall (forward) and those from the first one
 # the inner wall (backward); the wall nodes are Dirichlet nodes.
 #
@@ -53,7 +54,6 @@ from pathlib import Path
 
 import netCDF4
 import numpy as np
-import zoidberg.unstructured
 from boutdata.collect import collect
 from boututils.run_wrapper import launch, shell
 from zoidberg.field import MagneticField
@@ -129,28 +129,19 @@ def make_grid():
         walls=(node[0], node[NK]),
     )
 
-    # make_unstructured_grid has no argument for the field-line tracer
-    trace_maps = zoidberg.unstructured.trace_maps
-
-    def exact_trace_maps(*args, **kwargs):
-        return trace_maps(*args, **{**kwargs, "field_tracer": SpiralTracer()})
-
-    zoidberg.unstructured.trace_maps = exact_trace_maps
-    try:
-        make_unstructured_grid(
-            GRID,
-            pol,
-            Spiral(),
-            ny=NY,
-            Ly=LY,
-            dirichlet_walls=True,
-            map_walls=False,
-            near_wall_hits=True,
-            wall_layout=1,
-            multiple_of=1,
-        )
-    finally:
-        zoidberg.unstructured.trace_maps = trace_maps
+    make_unstructured_grid(
+        GRID,
+        pol,
+        Spiral(),
+        ny=NY,
+        Ly=LY,
+        dirichlet_walls=True,
+        map_walls=False,
+        near_wall_hits=True,
+        wall_layout=1,
+        multiple_of=1,
+        field_tracer=SpiralTracer(),
+    )
 
 
 def swap_by_cell():
