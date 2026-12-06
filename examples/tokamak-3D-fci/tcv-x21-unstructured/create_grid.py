@@ -87,9 +87,9 @@ def main():
     parser.add_argument(
         "--processes",
         type=int,
-        default=2,
+        default=1,
         help="worker processes for the per-plane operators (identical result); "
-        "each holds one plane or plane pair in memory",
+        "each holds one plane or plane pair in memory. Default: 1",
     )
     parser.add_argument(
         "--trace-processes",
