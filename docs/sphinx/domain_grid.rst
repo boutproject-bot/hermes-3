@@ -192,4 +192,6 @@ not implemented: if the potential is set (``sheath_boundary_fci`` with
 With ``<species>:diagnose = true``, ``anomalous_diffusion`` adds nothing to
 the flow diagnostics on unstructured grids: the perpendicular operator has no
 flows through x and y cell faces there, so no ``pf/mf/ef<species>_tot_xlow``
-is written and ``pf/ef<species>_tot_ylow`` contain the parallel flows only.
+is written and nothing is added to ``pf/ef<species>_tot_ylow``. These are
+currently zero on FCI grids (structured and unstructured parallel advection):
+the parallel face-flow diagnostics are not computed on FCI.

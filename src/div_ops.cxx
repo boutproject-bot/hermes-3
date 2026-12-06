@@ -124,8 +124,10 @@ Field3D Div_n_bxGrad_f_B_XPPM(const Field3D& n, const Field3D& f, bool bndry_flu
     // The ExB advection uses structured x/z neighbours, which are unrelated
     // nodes on unstructured grids (nodes along x, nz = 1), and the FCI branch
     // below reads two x neighbours (beyond the guard cells with MXG = 1 and
-    // NXPE > 1): return zero. Not a throw here, because phi may be set only
-    // as a diagnostic (sheath_boundary_fci always_set_phi).
+    // NXPE > 1): return zero. Not a throw here, because phi may be set
+    // without a component that needs ExB advection (sheath_boundary_fci
+    // always_set_phi; the parallel electric field then still acts on the ions
+    // in evolve_momentum).
     static bool warned = false;
     if (not warned) {
       output_warn.write("WARNING: ExB advection (Div_n_bxGrad_f_B_XPPM) is not "
