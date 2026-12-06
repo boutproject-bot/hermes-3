@@ -174,15 +174,15 @@ energy sources.
 
 Components and options that use structured index-space stencils, boundary
 loops or Laplacian inversions stop with an error on unstructured grids: the
-components ``vorticity``, ``relax_potential``, ``electromagnetic``,
-``polarisation_drift``, ``diamagnetic_drift``, ``classical_diffusion`` and
-``neutral_mixed``; the species options ``low_n_diffuse_perp``,
-``low_p_diffuse_perp``, ``low_T_diffuse_perp``, ``hyper_z`` and
-``hyper_z_T``; ``neumann_boundary_average_z`` (in the ``N<species>``,
+components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
+``electromagnetic``, ``polarisation_drift``, ``diamagnetic_drift``,
+``classical_diffusion`` and ``neutral_mixed``; the species options
+``low_n_diffuse_perp``, ``low_p_diffuse_perp``, ``low_T_diffuse_perp``,
+``hyper_z`` and ``hyper_z_T``; ``neumann_boundary_average_z`` (in the ``N<species>``,
 ``P<species>`` or ``E<species>`` sections);
 ``braginskii_ion_viscosity:perpendicular``; and the recycling options
 ``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
 Jacobian colouring (e.g. ``solver:type = beuler`` with
 ``solver:use_coloring = true``) is not supported either. ExB advection is
-not implemented: it gives a warning, the X-Z flow is zero and
-``poloidal_flows = true`` fails.
+not implemented: if the potential is set (``sheath_boundary_fci`` with
+``always_set_phi = true``) it gives a warning and the ExB flow is zero.

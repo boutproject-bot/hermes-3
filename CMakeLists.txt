@@ -566,6 +566,11 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     wall-hits-fci-unstructured REQUIRES BOUT_USE_METRIC_3D BOUT_HAS_PETSC
     zoidberg_unstructured_FOUND)
+  # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and
+  # zero ExB advection with the potential set
+  hermes_add_integrated_test(
+    wall-hits-fci-unstructured-np2 GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
   # Insulating walls: perpendicular transport keeps particles and energy
   hermes_add_integrated_test(
     insulating-walls-fci-unstructured REQUIRES BOUT_USE_METRIC_3D

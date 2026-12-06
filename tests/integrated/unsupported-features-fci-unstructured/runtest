@@ -70,6 +70,12 @@ CASES = [
         guard("Component polarisation_drift"),
     ),
     (
+        "adhoc_potential",
+        "hermes:components=h+,adhoc_potential",
+        True,
+        guard("Component adhoc_potential"),
+    ),
+    (
         "diamagnetic_drift",
         "hermes:components=h+,diamagnetic_drift",
         True,
