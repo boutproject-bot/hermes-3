@@ -146,6 +146,17 @@ BraginskiiConduction::BraginskiiConduction(const std::string& name, Options& all
                             : bout::ConductionMethod::PetscOperator;
   }
   conduction_method = alloptions["conduction_method"].withDefault(conduction_method);
+
+  // Removed option: stop with its replacement instead of the generic
+  // unused-option error
+  if (alloptions.isSet("use_petsc_operator")) {
+    throw BoutException(
+        "The option use_petsc_operator has been removed. Remove it from the input; "
+        "for the PETSc support-operator method set conduction_method = petscoperator "
+        "instead. Results differ from use_petsc_operator = true: petscoperator "
+        "excludes the heat flux through the parallel boundaries (see "
+        "docs/sphinx/solver_numerics.rst)");
+  }
 }
 
 void BraginskiiConduction::transform_impl(GuardedOptions& state) {
