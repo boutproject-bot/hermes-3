@@ -34,6 +34,17 @@ mesh the volume of the cells whose field lines end on the outer line matches
 the structured grid (forward 3.5 %, backward 5.1 % against 5.9 %). An
 isotropic 4 mm mesh is cheaper but makes this layer 4 to 10 times thicker.
 
+`--processes` (default 2) is the number of worker processes for the
+per-plane operators and plane pairs; each holds one plane in memory, so it
+sets the peak memory. `--trace-processes` (default: the number of cores, at
+most 8) is the number of workers for the field-line tracing, which need
+little memory; it takes effect with a zoidberg that has `trace_processes`
+(newer than the pinned commit when this was written), otherwise the tracing
+uses `--processes`. Neither changes the grid. On an 8-core machine use the
+defaults, `--processes 2 --trace-processes 8`, or `--processes 1` if memory
+is short (finer meshes), and set `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
+so that the workers do not start threads of their own.
+
 The grid is built with `map_walls=False` and `near_wall_hits=True`: heat
 carried along the field lines leaves through the walls only via the sheath,
 and end points between the last plasma nodes and the wall are sheath points,
