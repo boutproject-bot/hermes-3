@@ -317,6 +317,39 @@ sheath_boundary_insulating
 
 WIP
 
+.. _sec-sheath_boundary_fci:
+
+sheath_boundary_fci
+^^^^^^^^^^^^^^^^^^^
+
+Sheath boundary for FCI meshes (structured and unstructured). The sheath
+acts at the parallel boundary points: the cells from which a field line
+leaves the domain through a wall before it reaches the next poloidal plane.
+The Bohm condition, the sheath heat transmission (``gamma_e``, ``gamma_i``)
+and the extrapolation of density, temperature and pressure are applied
+there, on the face half way along the field line.
+
+Which wall hits are part of the parallel boundary is selected in the
+``[mesh]`` section, not with ``lower_y`` / ``upper_y`` (these are not read on
+FCI meshes):
+
+.. code-block:: ini
+
+   [mesh]
+   outer_x = true   # Field lines that leave through the outer x wall (default true)
+   inner_x = false  # Field lines that leave through the inner x wall (default false)
+
+With the defaults, field lines that hit the **inner** wall are not in the
+parallel boundary: no sheath condition is applied where they end. Set ``mesh:inner_x = true`` if field lines
+end on the inner wall (e.g. a limiter or a slab with a radial field
+component, as in ``tests/integrated/wall-hits-fci-unstructured``). On
+unstructured grids the inner and the outer wall are the two walls marked in
+the grid file (zoidberg ``UnstructuredPoloidalGrid.walls``).
+
+With ``always_set_phi = true`` the component sets the potential ``phi``. On
+unstructured grids ExB advection is not implemented: it is zero (with a
+warning), while the parallel electric field still acts on the ions.
+
 
 
 .. _sec-recycling:

@@ -161,8 +161,10 @@ every field whose x boundary is read from the input (e.g. ``Nh+``, ``Ph+``,
 ``Pe``, ``Vh+``) needs ``bndry_xin`` and ``bndry_xout`` set to
 ``dirichlet_node(value)``; other x boundary conditions stop with an error.
 ``sheath_boundary_fci`` applies the sheath where field lines leave through
-the outer x boundary (``mesh:outer_x = true``, the default); set
-``mesh:inner_x = true`` for sheaths where they leave through the inner wall.
+the outer x boundary (``mesh:outer_x = true``, the default). Hits of the
+inner wall are only part of the parallel boundary with ``mesh:inner_x =
+true`` (default ``false``): without it no sheath acts there (see
+:ref:`sec-sheath_boundary_fci`).
 
 Parallel heat conduction uses ``conduction_method = petscoperatork2`` by
 default if the grid file has its ``k2_*`` matrices, otherwise
