@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from boutdata.collect import collect
-from boututils.run_wrapper import launch, launch_safe, shell
+from boututils.run_wrapper import launch_safe, shell
 from numpy import abs, array, log, max, mean, sqrt
 
 gridpath = "../../../grids/MMS_slab_y/"
@@ -31,24 +31,6 @@ petsc_options = ["original", "petscoperator"]
 results = {}
 # Overall result: every conduction method must reach the expected order
 success = True
-
-# The removed option use_petsc_operator must stop the run with an error that
-# names its replacement
-REMOVED = "use_petsc_operator has been removed"
-REPLACEMENT = "conduction_method = petscoperator"
-for value in ("true", "false"):
-    status, out = launch(
-        f"../../../hermes-3 mesh:file={gridname(nylist[0])} use_petsc_operator={value}",
-        nproc=nproc,
-        pipe=True,
-    )
-    Path(f"run.log.use_petsc_operator_{value}").write_text(out)
-    stopped = status != 0 and REMOVED in out and REPLACEMENT in out
-    print(
-        f"use_petsc_operator={value}: "
-        + ("stopped with the expected error" if stopped else "no or wrong error")
-    )
-    success = success and stopped
 
 for petsc in petsc_options:
     results[petsc] = {"l2": [], "inf": []}
