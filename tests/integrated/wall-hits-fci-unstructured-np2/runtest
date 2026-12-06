@@ -14,11 +14,19 @@
 #   2 ranks split in x (NXPE = 2: each rank holds half of the nodes of a plane),
 #   2 ranks split in y (NYPE = 2: each rank holds half of the planes),
 #
-# and the evolving nodes of all evolved variables must agree with the 1-rank
-# run to a maximum relative difference of THRESHOLD (as
-# conduction-walls-fci-unstructured-np2, fixed before the first run). The
-# Dirichlet wall nodes must keep their values to 1e-12 in every run, and the
-# processor layout is read back from BOUT.settings.
+# and the evolving nodes must agree with the 1-rank run:
+#
+# - the evolved variables at all outputs to a maximum relative difference of
+#   THRESHOLD (measured: at most 2.4e-12),
+# - the time derivatives and total sources of the first output (the initial
+#   state: one evaluation of every operator, no time integration) to
+#   RHS_THRESHOLD (measured: at most 4.2e-15, round-off).
+#   The perpendicular operator changes the state by only about 2e-5 in this
+#   short run, so the state alone would not show an error of that operator
+#   at a rank boundary.
+#
+# The Dirichlet wall nodes must keep their values to 1e-12 in every run, and
+# the processor layout is read back from BOUT.settings and the dump file.
 #
 # ExB advection is not implemented on unstructured grids and must be exactly
 # zero there. The last two runs set the potential (sheath_boundary_fci:
@@ -47,7 +55,10 @@ NX, NY, NZ = 16, 32, 8
 GRID = "wall_hits_unstructured.fci.nc"
 INPUT = Path("../wall-hits-fci-unstructured/data/BOUT.inp")
 WALL_VALUES = {"Nh+": 0.1, "NVh+": 0.0, "Ph+": 0.01, "Pe": 0.01}
-THRESHOLD = 1e-8
+THRESHOLD = 1e-10
+# Time derivatives and total sources at the first output
+RHS = ("ddt(Nh+)", "ddt(NVh+)", "ddt(Ph+)", "ddt(Pe)", "SNh+", "SPh+")
+RHS_THRESHOLD = 1e-11
 EXB_WARNING = "ExB advection (Div_n_bxGrad_f_B_XPPM) is not implemented on unstructured"
 # Extra options of the 2-rank runs, empty in the registered test
 EXTRA_NP2 = ""
@@ -101,7 +112,7 @@ WALLS = " ".join(
 OPTIONS = (
     f"mesh:file={GRID} mesh:paralleltransform:xzinterpolation:type=precomputed "
     "nout=2 timestep=2 solver:rtol=1e-10 solver:atol=1e-14 solver:mxstep=100000 "
-    + WALLS
+    "h+:diagnose=true e:diagnose=true " + WALLS
 )
 
 
@@ -123,7 +134,7 @@ def run(name, nproc, options):
         return None
     fields = {
         var: collect(var, path=name, info=False, xguards=True, yguards=False)[..., 0]
-        for var in WALL_VALUES
+        for var in (*WALL_VALUES, *RHS)
     }
     return fields, layout(path), out
 
@@ -190,14 +201,19 @@ for name, (nproc, options, expected, reference) in CASES.items():
 
     if reference is None or reference not in results:
         continue
-    for var in WALL_VALUES:
+    for var, threshold in (
+        *((var, THRESHOLD) for var in WALL_VALUES),
+        *((var, RHS_THRESHOLD) for var in RHS),
+    ):
         a, b = results[reference][var][:, evolving], fields[var][:, evolving]
+        if var in RHS:
+            a, b = a[0], b[0]
         diff = np.max(np.abs(b - a)) / np.max(np.abs(a))
         print(
             f"{name} vs {reference}: {var} max relative difference {diff:.3e} "
-            f"(threshold {THRESHOLD:.0e})"
+            f"(threshold {threshold:.0e})"
         )
-        if not diff <= THRESHOLD:
+        if not diff <= threshold:
             success = False
 
 if success:
