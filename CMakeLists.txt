@@ -575,6 +575,10 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     wall-hits-cylindrical-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Flow diagnostics do not contain perpendicular flux components
+  hermes_add_integrated_test(
+    flow-diagnostics-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
   # Insulating walls: perpendicular transport keeps particles and energy
   hermes_add_integrated_test(
     insulating-walls-fci-unstructured REQUIRES BOUT_USE_METRIC_3D

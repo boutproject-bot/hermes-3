@@ -129,8 +129,11 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
   if (N.isFci() and mesh->isUnstructured()) {
     // All terms in one call, so that terms with the same f share the face
-    // gradient. The flows are only computed when they are saved (diagnose);
-    // recycling, which would read them otherwise, refuses unstructured meshes
+    // gradient. No flows are set: the operator has no flows through x and y
+    // cell faces on unstructured meshes, only the R and Z components of the
+    // cell-averaged flux vector (a flux density), which must not be saved as
+    // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
+    // which would read the flows, refuses unstructured meshes
     std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
     if (include_D) {
       auto AA = get<BoutReal>(species["AA"]);
@@ -145,31 +148,24 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
       auto AA = get<BoutReal>(species["AA"]);
       terms.push_back({anomalous_nu * AA * N, &V});
     }
-    std::vector<Field3D> flows_xlow, flows_ylow;
-    const std::vector<Field3D> sources =
-        dagp_op->apply(terms, diagnose ? &flows_xlow : nullptr,
-                       diagnose ? &flows_ylow : nullptr, false);
+    const std::vector<Field3D> sources = dagp_op->apply(terms, nullptr, nullptr, false);
 
     // Add to the state in the same order as below
     std::size_t i = 0;
-    auto add_term = [&](const std::string& source, const std::string& flow) {
+    auto add_term = [&](const std::string& source) {
       add(species[source], sources[i]);
-      if (diagnose) {
-        add(species[flow + "_flow_xlow"], flows_xlow[i]);
-        add(species[flow + "_flow_ylow"], flows_ylow[i]);
-      }
       ++i;
     };
     if (include_D) {
-      add_term("density_source", "particle");
-      add_term("momentum_source", "momentum");
-      add_term("energy_source", "energy");
+      add_term("density_source");
+      add_term("momentum_source");
+      add_term("energy_source");
     }
     if (include_chi) {
-      add_term("energy_source", "energy");
+      add_term("energy_source");
     }
     if (include_nu) {
-      add_term("momentum_source", "momentum");
+      add_term("momentum_source");
     }
     return;
   }
