@@ -53,6 +53,8 @@ tests/integrated/*-fci-unstructured*/data/
 !tests/integrated/wall-hits-fci-unstructured/data/
 !tests/integrated/insulating-walls-fci-unstructured/data/
 !tests/integrated/conduction-walls-fci-unstructured-np2/data/
+!tests/integrated/wall-hits-cylindrical-fci-unstructured/data/
+!tests/integrated/flow-diagnostics-fci-unstructured/data/
 
 # Generated at run time by tests/integrated/1D-golden-answer-fci{,-unstructured}/runtest
 tests/integrated/1D-golden-answer-fci/balance*/
