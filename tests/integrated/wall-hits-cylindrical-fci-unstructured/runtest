@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+
+# Particle and energy balance with sheath losses in cylindrical geometry,
+# with field lines that end on Dirichlet walls inside the poloidal planes.
+#
+# Geometry: toroidal annulus R_IN <= R <= R_OUT, periodic in Z and in the
+# toroidal angle y, with the vacuum field
+#
+#     B_phi = 1 / R,    B_R = PITCH / R,    B_Z = 0.
+#
+# Field lines are R(y) = R(0) exp(PITCH y): |B|, g_22 = (R |B| / B_phi)^2 and
+# the cross-section of a flux tube (proportional to 1 / B_phi, i.e. to R)
+# change along every field line. The node columns of the poloidal mesh are
+# at R_k = R_IN Q^k with Q = exp(PITCH dy), so that the field line from a
+# node ends exactly on a node of the next plane (the parallel maps are
+# injections, which the test checks; the field lines are traced with the
+# analytic solution because zoidberg's ODE tracer is not accurate enough for
+# zoidberg to recognise the end points as nodes). The lines from the last
+# evolving column hit the outer wall (forward) and those from the first one
+# the inner wall (backward); the wall nodes are Dirichlet nodes.
+#
+# The reference input (data/BOUT.inp, as wall-hits-fci-unstructured) runs on
+# this grid. At every output the following must hold over the evolving nodes,
+# with the physical cell volume dV = dy * dagp_us_volume (dagp_us_volume is
+# the area of the dual cell times R):
+#
+#   particles:      sum ddt(N) dV = sum S_N dV - (particle flow into the sheaths)
+#   thermal energy: sum 3/2 ddt(P) dV = sum (3/2 S_P - E_sheath) dV + sum E_PdivV dV
+#                     - (flow of 3/2 P into the sheaths) - (sheath energy sinks)
+#                   for ions (p_div_v = true) and electrons (E_VgradP and a
+#                   flow of 5/2 P instead)
+#
+# S_N and S_P are the sources that Hermes-3 writes (volume sources and
+# everything that conserves the quantity or exchanges it between species:
+# anomalous diffusion, conduction, collisions; minus the sheath energy sink
+# E_sheath, which is replaced here). All sheath terms are computed in this
+# script from the dumped fields with the sheath conditions of
+# sheath_boundary_fci and analytic geometry: the area of the sheath face
+# relative to the cell (B_phi at the node over B_phi half a step along the
+# field line, exp(+-PITCH dy / 2)) and the cell volume (J = sqrt(g_22)).
+# The balances close to round-off because with injections the parallel
+# finite-volume fluxes telescope when weighted with dV; this needs
+# dagp_us_volume, J, g_22 and By_cell_ylow / By_cell_yhigh of the grid file
+# to be consistent with each other along the field lines. Errors are
+# relative to the sheath loss, with tolerance TOL.
+#
+# The grid is also compared with the analytic metric. Negative control (by
+# hand, option --swap): with By_cell_ylow and By_cell_yhigh exchanged in
+# the grid file the test must fail.
+
+import sys
+from pathlib import Path
+
+import netCDF4
+import numpy as np
+import zoidberg.unstructured
+from boutdata.collect import collect
+from boututils.run_wrapper import launch, shell
+from zoidberg.field import MagneticField
+from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes, wall_nodes
+
+R_IN, R_OUT, LZ, LY = 1.5, 2.5, 1.0, 2.0 * np.pi
+NK, NZ, NY = 8, 6, 16  # column steps from wall to wall, rows in Z, planes
+DY = LY / NY
+Q = (R_OUT / R_IN) ** (1.0 / NK)  # ratio of the radii of neighbouring columns
+PITCH = np.log(Q) / DY  # B_R / B_phi
+GRID = "wall_hits_cylindrical.fci.nc"
+WALL_VALUES = {"Nh+": 0.1, "NVh+": 0.0, "Ph+": 0.01, "Pe": 0.01}
+TOL = 1e-10
+# Sheath parameters of data/BOUT.inp and defaults of sheath_boundary_fci
+GAMMA = {"h+": 4.5, "e": 6.5}
+MASS = {"h+": 1.0, "e": 1.0 / 1836.0}
+BOHM_SMOOTHING = np.sqrt(0.1)
+
+
+class Spiral(MagneticField):
+    """B_phi = 1 / R, B_R = PITCH / R, B_Z = 0 in cylindrical coordinates
+    (y is the toroidal angle): divergence and curl free"""
+
+    def __init__(self):
+        self.attributes = {}
+
+    def Bxfunc(self, x, z, phi):
+        return PITCH / np.asarray(x, dtype=float)
+
+    def Byfunc(self, x, z, phi):
+        return 1.0 / np.asarray(x, dtype=float)
+
+    def Bzfunc(self, x, z, phi):
+        return np.zeros(np.shape(x))
+
+    def Rfunc(self, x, z, phi):
+        return np.asarray(x, dtype=float)
+
+
+class SpiralTracer:
+    """Field lines of Spiral: R = R0 exp(PITCH (y - y0)), Z = Z0 (interface
+    of zoidberg.fieldtracer.FieldTracer)"""
+
+    def follow_field_lines(self, x_values, z_values, y_values, rtol=None):
+        x, z = np.broadcast_arrays(
+            np.asarray(x_values, dtype=float), np.asarray(z_values, dtype=float)
+        )
+        y = np.asarray(y_values, dtype=float)
+        growth = np.exp(PITCH * (y - y[0])).reshape((-1,) + (1,) * x.ndim)
+        return np.stack((x * growth, z + 0.0 * growth), axis=-1)
+
+
+def make_grid():
+    radius = R_IN * Q ** np.arange(NK + 1)
+    height = (np.arange(NZ) + 0.5) * LZ / NZ - 0.5 * LZ
+    R, Z = np.meshgrid(radius, height, indexing="ij")
+    node = np.arange(R.size).reshape(R.shape)
+    triangles = []
+    for k in range(NK):
+        for m in range(NZ):
+            mp = (m + 1) % NZ
+            a, b, c, d = node[k, m], node[k + 1, m], node[k + 1, mp], node[k, mp]
+            triangles += [(a, b, c), (a, c, d)]
+    pol = UnstructuredPoloidalGrid(
+        R.ravel(),
+        Z.ravel(),
+        triangles,
+        period_Z=LZ,
+        origin=(R_IN, -0.5 * LZ),
+        walls=(node[0], node[NK]),
+    )
+
+    # make_unstructured_grid has no argument for the field-line tracer
+    trace_maps = zoidberg.unstructured.trace_maps
+
+    def exact_trace_maps(*args, **kwargs):
+        return trace_maps(*args, **{**kwargs, "field_tracer": SpiralTracer()})
+
+    zoidberg.unstructured.trace_maps = exact_trace_maps
+    try:
+        make_unstructured_grid(
+            GRID,
+            pol,
+            Spiral(),
+            ny=NY,
+            Ly=LY,
+            dirichlet_walls=True,
+            map_walls=False,
+            near_wall_hits=True,
+            wall_layout=1,
+            multiple_of=1,
+        )
+    finally:
+        zoidberg.unstructured.trace_maps = trace_maps
+
+
+def swap_by_cell():
+    """Negative control: exchange By_cell_ylow and By_cell_yhigh"""
+    with netCDF4.Dataset(GRID, "a") as grid:
+        low, high = grid["By_cell_ylow"][:], grid["By_cell_yhigh"][:]
+        grid["By_cell_ylow"][:] = high
+        grid["By_cell_yhigh"][:] = low
+
+
+def check_grid(grid, evolving):
+    """Grid against the analytic geometry; returns (ok, forward hits,
+    backward hits, index maps along the field lines)"""
+    ok = True
+
+    def plane(name):
+        return np.asarray(grid[name][:])[:, :, 0]
+
+    R = plane("R")
+    nx = R.shape[0]
+
+    def compare(what, value, expected, tol=1e-9):
+        nonlocal ok
+        error = np.max(np.abs(value[evolving] / expected[evolving] - 1.0))
+        print(f"grid: {what}: largest relative error {error:.1e}")
+        if not error <= tol:
+            print(f"grid: {what} differs from the analytic value")
+            ok = False
+
+    compare("g_22", plane("g_22"), R**2 * (1.0 + PITCH**2))
+    compare("Bxy", plane("Bxy"), np.sqrt(1.0 + PITCH**2) / R)
+    compare("By", plane("By"), 1.0 / R)
+    # dual cells: the same shape in every column, scaled with R in R, and
+    # their volume includes R
+    reference = plane("dagp_us_volume")[evolving] / R[evolving] ** 2
+    compare("dagp_us_volume / R^2", plane("dagp_us_volume"), reference[0] * R**2)
+
+    # Wall hits: forward from the last evolving column, backward from the first
+    forward = (plane("forward_xt_prime") >= nx) & evolving
+    backward = (plane("backward_xt_prime") < 0) & evolving
+    expected = {
+        "forward": np.isclose(R, R_OUT / Q) & evolving,
+        "backward": np.isclose(R, R_IN * Q) & evolving,
+    }
+    if not (
+        np.array_equal(forward, expected["forward"])
+        and np.array_equal(backward, expected["backward"])
+        and not np.any((plane("backward_xt_prime") >= nx) & evolving)
+        and not np.any((plane("forward_xt_prime") < 0) & evolving)
+    ):
+        print("grid: wall hits are not those of the last / first evolving column")
+        ok = False
+
+    # Parallel maps: injections onto the node one column further out (in)
+    cell = plane("cell_number")
+    position = {int(c): (x, y) for (x, y), c in np.ndenumerate(cell) if c >= 0}
+    maps = {}
+    for name, step, hits in (("forward", +1, forward), ("backward", -1, backward)):
+        rows = np.asarray(grid[f"{name}_rows"][:])
+        columns = np.asarray(grid[f"{name}_columns"][:])
+        weights = np.asarray(grid[f"{name}_weights"][:])
+        leg = plane(f"{name}_leg_interior_number")
+        target = {}
+        for x, y in zip(*np.nonzero(evolving & ~hits)):
+            row = int(leg[x, y])
+            entries = slice(rows[row], rows[row + 1])
+            w, c = weights[entries], columns[entries]
+            keep = w != 0.0
+            if keep.sum() != 1 or w[keep][0] != 1.0:
+                print(f"grid: {name} map of node ({x}, {y}) is not an injection")
+                return False, forward, backward, None
+            xt, yt = position[int(c[keep][0])]
+            if yt != (y + step) % NY or not np.isclose(R[xt, yt], R[x, y] * Q**step):
+                print(f"grid: {name} map of node ({x}, {y}) has the wrong target")
+                return False, forward, backward, None
+            target[(x, y)] = (xt, yt)
+        maps[name] = target
+    return ok, forward, backward, maps
+
+
+def run():
+    shell("rm -f data/BOUT.dmp.*.nc")
+    wall = " ".join(
+        f"'{var}:bndry_xin=dirichlet_node({value})' "
+        f"'{var}:bndry_xout=dirichlet_node({value})'"
+        for var, value in {**WALL_VALUES, "Vh+": 0.0}.items()
+    )
+    cmd = (
+        "../../../hermes-3 h+:diagnose=true e:diagnose=true "
+        f"sheath_boundary_fci:diagnose=true {wall}"
+    )
+    status, out = launch(cmd, nproc=1, pipe=True)
+    Path("run.log").write_text(out)
+    if status:
+        print("Run failed\n" + "\n".join(out.splitlines()[-30:]))
+    return status == 0
+
+
+def limit_free(fm, fc):
+    """sheath_boundary_fci limitFree, mode 1 (exponential extrapolation)"""
+    return np.where(fm < 1e-10, fc, fc**2 / fm)
+
+
+def bohm_speed(c, u):
+    return 0.5 * (c + u + np.sqrt((c - u) ** 2 + (BOHM_SMOOTHING * c) ** 2))
+
+
+def balances(evolving, forward, backward, maps):
+    def get(var):
+        return collect(var, path="data", info=False, xguards=True, yguards=False)[
+            ..., 0
+        ]
+
+    with netCDF4.Dataset(GRID) as grid:
+        R = np.asarray(grid["R"][:])[:, :, 0]
+        dV = np.asarray(grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
+    dV = np.where(evolving, dV, 0.0)
+    # Hermes-3 normalises lengths (here those in g_22) to rho_s0
+    with netCDF4.Dataset("data/BOUT.dmp.0.nc") as dump:
+        rho_s0 = float(dump["rho_s0"][...])
+
+    def total(f):
+        return np.sum(f * dV, axis=(1, 2))
+
+    N, V = get("Nh+"), get("Vh+")
+    P = {"h+": get("Ph+"), "e": get("Pe")}
+    T = {sp: P[sp] / N for sp in P}
+
+    # Sheath faces: boundary cell c with the cell m before it on the field
+    # line (if that is a boundary cell of the other wall there is none: m = c)
+    flow = {key: 0.0 for key in ("N", "P h+", "P e", "sink h+", "sink e")}
+    for hits, previous, sign in (
+        (forward, maps["backward"], +1),
+        (backward, maps["forward"], -1),
+    ):
+        cx, cy = np.nonzero(hits)
+        mx, my = np.array([previous.get(c, c) for c in zip(cx, cy)]).T
+
+        def face(f, cx=cx, cy=cy, mx=mx, my=my):
+            c, m = f[:, cx, cy], f[:, mx, my]
+            return 0.5 * (c + limit_free(m, c))
+
+        # Analytic geometry: face area over cell volume. The cell volume is
+        # J dx dy dz with J = sqrt(g_22) and dx = dz = 1; the face area is
+        # B_phi(node) / B_phi(half a step along the field line) dx dz
+        radius = R[cx, cy] / rho_s0
+        area_per_volume = np.exp(0.5 * sign * PITCH * DY) / (
+            radius * np.sqrt(1.0 + PITCH**2) * DY
+        )
+        weight = area_per_volume * dV[cx, cy]
+
+        n_sheath = face(N)
+        t_sheath = {sp: np.maximum(face(T[sp]), 1e-5) for sp in T}
+        sound = np.sqrt((t_sheath["h+"] + t_sheath["e"]) / MASS["h+"])
+        # Zero current: the electrons leave at the ion speed
+        v_sheath = bohm_speed(sound, np.abs(V[:, cx, cy]))
+        flow["N"] = flow["N"] + np.sum(n_sheath * v_sheath * weight, axis=1)
+        for sp, pressure in P.items():
+            flow[f"P {sp}"] = flow[f"P {sp}"] + np.sum(
+                face(pressure) * v_sheath * weight, axis=1
+            )
+            q = ((GAMMA[sp] - 2.5) * t_sheath[sp] - 0.5 * MASS[sp] * v_sheath**2) * (
+                n_sheath * v_sheath
+            )
+            flow[f"sink {sp}"] = flow[f"sink {sp}"] + np.sum(q * weight, axis=1)
+
+    errors = {}
+    errors["particles"] = (
+        total(get("ddt(Nh+)")) - (total(get("SNh+")) - flow["N"])
+    ) / flow["N"]
+    loss = {}
+    for sp, advection, factor in (("h+", "Eh+_PdivV", 1.5), ("e", "Ee_VgradP", 2.5)):
+        lhs = 1.5 * total(get(f"ddt(P{sp})"))
+        other_sources = 1.5 * total(get(f"SP{sp}")) - total(get(f"E{sp}_sheath"))
+        loss[sp] = factor * flow[f"P {sp}"] + flow[f"sink {sp}"]
+        rhs = other_sources + total(get(advection)) - loss[sp]
+        errors[f"thermal energy {sp}"] = (lhs - rhs) / loss[sp]
+        errors[f"sheath energy sink {sp}"] = (
+            -total(get(f"E{sp}_sheath")) - flow[f"sink {sp}"]
+        ) / flow[f"sink {sp}"]
+
+    ok = True
+    print(
+        f"Losses to the sheaths at the end: particles {flow['N'][-1]:.4e}, "
+        f"ion energy {loss['h+'][-1]:.4e}, electron energy {loss['e'][-1]:.4e}"
+    )
+    for key, error in errors.items():
+        worst = np.max(np.abs(error[1:]))  # t = 0: before the first RHS
+        print(
+            f"{key}: largest error {worst:.2e} of the sheath loss (tolerance {TOL:.0e})"
+        )
+        if not worst <= TOL:
+            ok = False
+    if not np.all(flow["N"][1:] > 0.0):
+        print("No particle flow into the sheaths")
+        ok = False
+    return ok
+
+
+make_grid()
+if "--swap" in sys.argv:
+    swap_by_cell()
+evolving = evolving_nodes(GRID)
+walls = wall_nodes(GRID)
+with netCDF4.Dataset(GRID) as grid:
+    success, forward, backward, maps = check_grid(grid, evolving)
+    by = {
+        name: np.asarray(grid[name][:])[:, :, 0]
+        for name in ("By", "By_cell_ylow", "By_cell_yhigh")
+    }
+if not (walls.sum() == 2 * NZ * NY and evolving.sum() == (NK - 1) * NZ * NY):
+    print("grid: unexpected numbers of wall and evolving nodes")
+    success = False
+# Reported only: the balance must detect an error here (negative control)
+for name, sign in (("By_cell_ylow", -1), ("By_cell_yhigh", +1)):
+    error = np.max(
+        np.abs(by["By"] / by[name] / np.exp(0.5 * sign * PITCH * DY) - 1.0)[evolving]
+    )
+    print(f"grid: By / {name}: largest relative error {error:.1e}")
+
+if maps is None or not run():
+    print(" => Test failed")
+    sys.exit(1)
+
+t = collect("t_array", path="data", info=False)
+if abs(t[-1] - 50.0) > 1e-6:
+    print(f"Stopped at t = {t[-1]}")
+    success = False
+for var, value in WALL_VALUES.items():
+    f = collect(var, path="data", info=False, xguards=True, yguards=False)[..., 0]
+    held = np.max(np.abs(f[:, walls] - value))
+    if held > 1e-12:
+        print(f"{var} at the wall nodes deviates by {held:.2e}")
+        success = False
+
+success = balances(evolving, forward, backward, maps) and success
+
+if success:
+    print(" => Test passed")
+    sys.exit(0)
+print(" => Test failed")
+sys.exit(1)

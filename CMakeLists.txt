@@ -571,6 +571,10 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     wall-hits-fci-unstructured-np2 GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Cylindrical field lines into Dirichlet walls: balances with sheath losses
+  hermes_add_integrated_test(
+    wall-hits-cylindrical-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
   # Insulating walls: perpendicular transport keeps particles and energy
   hermes_add_integrated_test(
     insulating-walls-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
