@@ -2,7 +2,7 @@ scipy~=1.4
 numpy~=2.0
 netcdf4~=1.5
 boututils
-zoidberg[unstructured] @ git+https://github.com/boutproject-bot/zoidberg.git@9d7c00374804b5c89d453479f31ad81ec2ec2fa5
+zoidberg[unstructured] @ git+https://github.com/boutproject-bot/zoidberg.git@5fafb251e815637203ea28cbf93967f74b8a5946
 boutdata @ git+https://github.com/boutproject/boutdata.git@3a1fbeb50997da5c9aff269ff22d0883c6a532c2
 xbout @ git+https://github.com/boutproject/xbout.git@028bea942008d7248a314c62994ec324fc435522
 xhermes @ git+https://github.com/boutproject/xhermes.git@84ddc4f8eb5ed9f0873c72d7bf41a0c824be2dee
