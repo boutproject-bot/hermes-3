@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+
+# Transport across the magnetic field on a field-aligned mesh stored as a
+# list of cells (shiftedmap), against the same cells on a structured mesh
+# with ShiftedMetric (data/BOUT.inp): six flux tubes of 16 cells that close
+# on themselves, axisymmetric, with a metric that varies along and across
+# the tubes. zoidberg.shiftedmap.recast(radial=True) gives each cell of the
+# list its radial neighbours and stores the x guard cells as boundary cells,
+# to which the boundary conditions of the structured mesh apply by name
+# (a fixed density at the inner and the outer edge, zero gradient otherwise).
+#
+# On the list anomalous_diffusion keeps the upwind coefficients of the
+# field-aligned operators, the parallel advection uses fci_reconstruct, and
+# the recast grid has its y faces such that the conduction is the
+# field-aligned one. The runs on the list (1 and 2 processors) must have the
+# same time derivatives of the initial state and the same state at the end
+# as the structured mesh. With the mean coefficients of the other FCI meshes
+# (fci_upwind = false) the time derivative of the momentum must differ, which
+# shows that the comparison can fail.
+
+import sys
+from pathlib import Path
+
+import numpy as np
+from boutdata.collect import collect
+from boututils.run_wrapper import launch_safe, shell
+from netCDF4 import Dataset
+from zoidberg import shiftedmap
+
+NR, NY, MXG = 6, 16, 1
+NX = NR + 2 * MXG
+VARIABLES = ("Nh+", "NVh+", "Ph+", "Pe")
+# Measured: time derivatives 4e-16 to 2e-15, final state 2e-9 to 2e-8 (the
+# solver tolerance is 1e-10)
+DDT_TOL = 1e-10
+STATE_TOL = 1e-6
+# Measured with the mean coefficients: 5e-4 in the momentum (the density
+# equation has a constant coefficient and does not change)
+DDT_DIFFERENT = 1e-4
+
+
+def write_structured(path):
+    x, y = np.meshgrid(np.arange(NX), np.arange(NY), indexing="ij")
+    theta = 2 * np.pi * (y + 0.5) / NY
+    r = (x - MXG + 0.5) / NR
+    zeros = np.zeros(x.shape)
+    # Contravariant metric and its inverse, with their Jacobian
+    g11 = 1.2 + 0.3 * r + 0.1 * np.cos(theta)
+    g22 = 0.9 + 0.2 * r + 0.1 * np.sin(theta)
+    g33 = 1.5 + 0.2 * r + 0.2 * np.cos(2 * theta)
+    g23 = 0.3 + 0.1 * r - 0.1 * np.sin(theta)
+    det = g22 * g33 - g23**2
+    values = {"dx": (1 + 0.5 * r) / NR, "dy": 0.5 + 0.05 * np.cos(theta)}
+    values |= {"g11": g11, "g22": g22, "g33": g33, "g23": g23}
+    values |= {"g_11": 1 / g11, "g_22": g33 / det, "g_33": g22 / det}
+    values |= {"g_23": -g23 / det, "J": 1 / np.sqrt(g11 * det)}
+    values |= {"g12": zeros, "g13": zeros, "g_12": zeros, "g_13": zeros}
+    # The field strength that belongs to this metric
+    values["Bxy"] = np.sqrt(values["g_22"]) / values["J"]
+    values |= {"zShift": zeros, "s_cell": theta, "r_cell": r}
+    with Dataset(path, "w") as d:
+        d.createDimension("x", NX)
+        d.createDimension("y", NY)
+        d.setncattr("parallel_transform", "shiftedmetric")
+        integers = {"nx": NX, "ny": NY, "nz": 1, "ixseps1": NX, "ixseps2": NX}
+        for name, value in integers.items():
+            d.createVariable(name, "i4")[...] = value
+        d.createVariable("ShiftAngle", "f8", ("x",))[...] = np.zeros(NX)
+        for name, value in values.items():
+            d.createVariable(name, "f8", ("x", "y"))[...] = value
+
+
+def run(name, options, nproc=1):
+    path = Path(name)
+    path.mkdir(exist_ok=True)
+    path.joinpath("BOUT.inp").write_text(Path("data/BOUT.inp").read_text())
+    shell(f"rm -f {name}/BOUT.dmp.*.nc")
+    status, out = launch_safe(
+        f"../../../hermes-3 -d {name} {options}", nproc=nproc, pipe=True
+    )
+    path.joinpath("run.log").write_text(out)
+    if status:
+        print(f"{name}: run failed\n{out}")
+        sys.exit(1)
+
+
+def get(name, var, cells=None):
+    """Time history of `var` as (t, x, y) of the structured mesh, without
+    the x guard cells"""
+    f = np.asarray(collect(var, path=name, info=False, xguards=True, yguards=False))
+    if cells is None:
+        return f[:, MXG:-MXG, :, 0]
+    xs, ys = cells
+    result = np.full((f.shape[0], NX, NY), np.nan)
+    # The list of cells, stored in two rows; it includes the boundary cells
+    result[:, xs, ys] = f.reshape(f.shape[0], -1)
+    assert np.all(np.isfinite(result[:, MXG:-MXG]))
+    return result[:, MXG:-MXG]
+
+
+def difference(a, b):
+    return np.max(abs(a - b)) / np.max(abs(a))
+
+
+write_structured("structured.nc")
+cells = shiftedmap.recast(
+    "structured.nc", "mapped.nc", mxg=MXG, seed=3, myg=2, radial=True
+)
+
+run(
+    "structured",
+    f"MXG={MXG} MYG=2 mesh:file=structured.nc mesh:paralleltransform:type=shifted",
+)
+mapped = (
+    "MXG=0 MYG=2 mesh:file=mapped.nc mesh:paralleltransform:type=shiftedmap "
+    "h+:fci_reconstruct=true e:fci_reconstruct=true"
+)
+run("mapped", mapped)
+run("mapped_np2", mapped + " NXPE=2", nproc=2)
+run("mapped_mean", mapped + " h+:fci_upwind=false e:fci_upwind=false")
+
+ok = True
+for var in VARIABLES:
+    s = get("structured", var)
+    s_ddt = get("structured", f"ddt({var})")[0]
+    mean = difference(s_ddt, get("mapped_mean", f"ddt({var})", cells)[0])
+    for name in ("mapped", "mapped_np2"):
+        m = get(name, var, cells)
+        start, end = difference(s[0], m[0]), difference(s[-1], m[-1])
+        ddt = difference(s_ddt, get(name, f"ddt({var})", cells)[0])
+        print(
+            f"{var}, {name}: relative difference of the initial state {start:.1e}, "
+            f"of its time derivative {ddt:.1e} (with mean coefficients "
+            f"{mean:.1e}), of the final state {end:.1e}"
+        )
+        ok = ok and start < 1e-13 and ddt < DDT_TOL and end < STATE_TOL
+    if var == "NVh+":
+        ok = ok and mean > DDT_DIFFERENT
+
+if ok:
+    print(" => Test passed")
+    sys.exit(0)
+print(" => Test failed")
+sys.exit(1)

@@ -589,8 +589,12 @@ if(HERMES_TESTS)
   # shiftedmap parallel transform, against ShiftedMetric on the structured mesh
   hermes_add_integrated_test(field-aligned-shiftedmap REQUIRES
                              BOUT_USE_METRIC_3D zoidberg_shiftedmap_FOUND)
-  # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and
-  # zero ExB advection with the potential set
+  # Transport across the field on the list, with radial neighbours and boundary
+  # cells, against the structured mesh
+  hermes_add_integrated_test(transport-shiftedmap REQUIRES BOUT_USE_METRIC_3D
+                             zoidberg_shiftedmap_FOUND)
+  # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and zero
+  # ExB advection with the potential set
   hermes_add_integrated_test(
     wall-hits-fci-unstructured-np2 GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND)

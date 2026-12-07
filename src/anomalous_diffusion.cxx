@@ -65,6 +65,15 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
   if (anomalous_nu.isFci()) {
     dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
   }
+  // A field-aligned mesh stored as a list of cells (shiftedmap) keeps the
+  // upwind coefficients of the field-aligned operators above
+  const auto& transform = Options::root()["mesh"]["paralleltransform"]["type"];
+  fci_upwind =
+      options["fci_upwind"]
+          .doc("On FCI meshes: take the diffusion coefficients from the upwind cell, as "
+               "on field-aligned meshes? Default: only with the shiftedmap transform")
+          .withDefault<bool>(transform.isSet()
+                             and transform.as<std::string>() == "shiftedmap");
 
   substitutePermissions("name", {name});
   substitutePermissions("optional", {"temperature", "velocity"});
@@ -185,7 +194,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["density_source"],
-          (*dagp_op)(anomalous_D, N, flow_xlow, flow_ylow, false));
+          (*dagp_op)(anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
     } else {
       add(species["density_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_D, N2D, flow_xlow, flow_ylow));
@@ -199,7 +208,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["momentum_source"],
-          (*dagp_op)(AA * V * anomalous_D, N, flow_xlow, flow_ylow, false));
+          (*dagp_op)(AA * V * anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
     } else {
       add(species["momentum_source"],
           Div_a_Grad_perp_upwind_flows(AA * V2D * anomalous_D, N2D, flow_xlow,
@@ -210,7 +219,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["energy_source"],
-          (*dagp_op)((3. / 2) * T * anomalous_D, N, flow_xlow, flow_ylow, false));
+          (*dagp_op)((3. / 2) * T * anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
     } else {
       add(species["energy_source"],
           Div_a_Grad_perp_upwind_flows((3. / 2) * T2D * anomalous_D, N2D, flow_xlow,
@@ -224,7 +233,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // Gradients in temperature that drive energy flows
     if (N.isFci()) {
       add(species["energy_source"],
-          (*dagp_op)(anomalous_chi * N, T, flow_xlow, flow_ylow, false));
+          (*dagp_op)(anomalous_chi * N, T, flow_xlow, flow_ylow, fci_upwind));
     } else {
       add(species["energy_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_chi * N2D, T2D, flow_xlow, flow_ylow));
@@ -238,7 +247,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     auto AA = get<BoutReal>(species["AA"]);
     if (N.isFci()) {
       add(species["momentum_source"],
-          (*dagp_op)(anomalous_nu * AA * N, V, flow_xlow, flow_ylow, false));
+          (*dagp_op)(anomalous_nu * AA * N, V, flow_xlow, flow_ylow, fci_upwind));
     } else {
       add(species["momentum_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_nu * AA * N2D, V2D, flow_xlow,

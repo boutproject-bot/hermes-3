@@ -22,6 +22,8 @@ struct AnomalousDiffusion : public NamedComponent<AnomalousDiffusion> {
   ///   - anomalous_chi  This overrides chi_<name>
   ///   - anomalous_nu   Overrides nu_<name>
   ///   - anomalous_sheath_flux  Allow anomalous flux into sheath?
+  ///   - fci_upwind     On FCI meshes: upwind coefficients, as on field-aligned
+  ///                    meshes? Default: only with the shiftedmap transform
   //                             Default false.
   AnomalousDiffusion(std::string name, Options& alloptions, Solver*);
 
@@ -39,6 +41,7 @@ private:
   Coordinates::FieldMetric anomalous_nu;   ///< Anomalous momentum diffusion coefficient
 
   bool anomalous_sheath_flux; ///< Allow anomalous diffusion into sheath?
+  bool fci_upwind;            ///< Upwind coefficients on FCI meshes?
 
   std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_op; ///< Perp. diffusion operator for Fci
 

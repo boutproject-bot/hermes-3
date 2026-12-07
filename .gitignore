@@ -80,6 +80,14 @@ tests/integrated/field-aligned-shiftedmap/structured/
 tests/integrated/field-aligned-shiftedmap/mapped/
 tests/integrated/field-aligned-shiftedmap/mapped_np2/
 tests/integrated/field-aligned-shiftedmap/mapped_first_order/
+tests/integrated/field-aligned-shiftedmap/mapped_two_slices/
+
+# Generated at run time by tests/integrated/transport-shiftedmap/runtest
+tests/integrated/transport-shiftedmap/*.nc
+tests/integrated/transport-shiftedmap/structured/
+tests/integrated/transport-shiftedmap/mapped/
+tests/integrated/transport-shiftedmap/mapped_np2/
+tests/integrated/transport-shiftedmap/mapped_mean/
 
 # Generated at run time by tests/integrated/insulating-walls-fci-unstructured/runtest
 tests/integrated/insulating-walls-fci-unstructured/insulating/

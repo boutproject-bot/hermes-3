@@ -1,0 +1,72 @@
+# Flux tubes that close on themselves, axisymmetric (nz = 1): advection,
+# sound waves and conduction along the magnetic field, and anomalous
+# diffusion across it with a fixed density at the inner and outer edge.
+# ./runtest writes a structured field-aligned grid and the same cells as a
+# list along x with their radial neighbours, and runs this input on both.
+
+nout = 2
+timestep = 500
+
+[tube]
+s = gridvar:s_cell  # Angle along the flux tube, 0 to 2 pi
+r = gridvar:r_cell  # Position across the flux tubes, 0 to 1
+
+[solver]
+type = pvode
+mxstep = 100000
+rtol = 1e-10
+atol = 1e-12
+
+[hermes]
+components = h+, e, sound_speed, braginskii_collisions, braginskii_conduction
+Nnorm = 1e19  # Reference density [m^-3]
+Bnorm = 1     # Reference magnetic field [T]
+Tnorm = 50    # Reference temperature [eV]
+
+[sound_speed]
+electron_dynamics = false
+
+[h+]
+type = evolve_density, evolve_momentum, evolve_pressure, anomalous_diffusion
+AA = 1
+charge = 1
+thermal_conduction = true
+p_div_v = true
+anomalous_D = 2    # [m^2/s]
+anomalous_chi = 3  # [m^2/s]
+anomalous_nu = 1   # [m^2/s]
+diagnose = true
+
+[e]
+type = quasineutral, zero_current, evolve_pressure, anomalous_diffusion
+AA = 1.0 / 1836.0
+charge = -1
+thermal_conduction = true
+anomalous_D = `h+`:anomalous_D
+anomalous_chi = 3  # [m^2/s]
+diagnose = true
+
+[Nh+]
+function = 1.0 + 0.3 * (1 + 0.5 * tube:r) * sin(tube:s) + 0.2 * cos(3 * tube:s) * tube:r
+bndry_core = dirichlet(1.4)
+bndry_sol = dirichlet(0.5)
+bndry_all = neumann
+
+[NVh+]
+function = 0.2 * (1 + tube:r) * cos(tube:s)
+bndry_all = neumann
+
+[Ph+]
+function = `Nh+`:function * (1 + 0.2 * sin(2 * tube:s) + 0.3 * tube:r)
+bndry_all = neumann
+
+[Pe]
+function = `Nh+`:function * (1 - 0.1 * cos(tube:s) - 0.2 * tube:r)
+bndry_all = neumann
+
+[input]
+transform_from_field_aligned = false
+
+[input:grid_variables]
+s_cell = field3d
+r_cell = field3d
