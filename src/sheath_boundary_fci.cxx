@@ -162,6 +162,11 @@ SheathBoundaryFci::SheathBoundaryFci(std::string name, Options& alloptions, Solv
                                 : writeBoundaryIfSet("fields:phi"));
 }
 
+// The sheath acts at the parallel boundary points of
+// Coordinates::getYBoundary(). On FCI meshes these are the wall hits selected
+// by mesh:outer_x (default true) and mesh:inner_x (default false): field
+// lines that leave through the inner wall get a sheath only with
+// mesh:inner_x = true. See docs/sphinx/boundary_conditions.rst
 void SheathBoundaryFci::transform_impl(GuardedOptions& state) {
 
   GuardedOptions allspecies = state["species"];

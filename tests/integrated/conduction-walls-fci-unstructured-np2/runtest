@@ -7,8 +7,9 @@
 # matrices) on a slab with Dirichlet x walls (wall_layout = 1) crossed by the
 # field lines (constant radial field, map_walls = True): the parallel maps and
 # the K2 stencils reach the wall nodes. The same input is run on 1 rank and on
-# 2 ranks split in x (NXPE = 2), so that the wall nodes sit on different ranks
-# than most evolving nodes and the K2 and wall-node paths cross the rank
+# 2 ranks split in x (NXPE = 2): the grid is built here with zoidberg's default
+# wall_placement (spread), so each rank holds about half of the evolving nodes and
+# of the wall nodes, and the K2 and wall-node paths cross the rank
 # boundary. Pe of both runs must agree to a maximum relative difference of
 # THRESHOLD, fixed before the first run (solver tolerance level, as the 1 vs 2
 # rank comparisons of the K2 operators). Checks of each run: the wall nodes
@@ -70,7 +71,6 @@ def make_grid():
         ny=NY,
         Ly=LY,
         dirichlet_walls=True,
-        wall_layout=1,
     )
 
 

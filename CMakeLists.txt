@@ -107,6 +107,7 @@ set(HERMES_SOURCES
     src/binormal_stpm.cxx
     src/recycling.cxx
     src/adas_reaction.cxx
+    src/adhoc_potential.cxx
     src/noflow_boundary.cxx
     src/neutral_parallel_diffusion.cxx
     src/neutral_boundary.cxx
@@ -124,6 +125,7 @@ set(HERMES_SOURCES
     src/fieldline_geometry.cxx
     src/transform.cxx
     src/vorticity.cxx
+    include/adhoc_potential.hxx
     include/adas_reaction.hxx
     include/adas_carbon.hxx
     include/adas_neon.hxx
@@ -335,6 +337,16 @@ if(HERMES_TESTS)
         PRE_BUILD
         COMMAND ${PYTHON_EXECUTABLE} create_unstructured_grids.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured)
+      # Grid cache logic of create_unstructured_grids.py
+      add_test(
+        NAME grid-cache-fci-unstructured
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured
+        COMMAND
+          ${PYTHON_EXECUTABLE} -m pytest -q -o
+          cache_dir=${CMAKE_CURRENT_BINARY_DIR}/.pytest_cache_grid
+          test_grid_cache.py)
+      set_tests_properties(grid-cache-fci-unstructured PROPERTIES LABELS
+                                                                  integration)
     else()
       set(zoidberg_unstructured_FOUND OFF)
       message(
@@ -458,8 +470,8 @@ if(HERMES_TESTS)
     endif()
   endfunction()
 
-  hermes_add_integrated_test(1D-density CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(1D-fluid CONFLICTS BOUT_USE_METRIC_3D)
+  hermes_add_integrated_test(1D-density)
+  hermes_add_integrated_test(1D-fluid)
   hermes_add_integrated_test(1D-recycling CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-recycling-dthe CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-sheath-insulating CONFLICTS BOUT_USE_METRIC_3D
@@ -468,12 +480,12 @@ if(HERMES_TESTS)
                              TEST_EXECUTABLE test_sheath_simple.py)
   hermes_add_integrated_test(1D-sheath CONFLICTS BOUT_USE_METRIC_3D
                              TEST_EXECUTABLE test_sheath.py)
-  hermes_add_integrated_test(diffusion CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(evolve_density CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(neutral_mixed CONFLICTS BOUT_USE_METRIC_3D)
+  hermes_add_integrated_test(diffusion)
+  hermes_add_integrated_test(evolve_density)
+  hermes_add_integrated_test(neutral_mixed)
   hermes_add_integrated_test(vorticity CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(sod-shock CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(sod-shock-energy CONFLICTS BOUT_USE_METRIC_3D)
+  hermes_add_integrated_test(sod-shock)
+  hermes_add_integrated_test(sod-shock-energy)
   hermes_add_integrated_test(drift-wave CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(alfven-wave CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(collfreq-braginskii-afn CONFLICTS
@@ -493,6 +505,7 @@ if(HERMES_TESTS)
                              BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(2D-density-anomalous-fci REQUIRES
                              BOUT_USE_METRIC_3D)
+  hermes_add_integrated_test(2D-density-ExB-fci REQUIRES BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(2D-fluid-anomalous-fci REQUIRES BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-conduction-fci REQUIRES BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-golden-answer-fci REQUIRES BOUT_USE_METRIC_3D)
@@ -553,6 +566,19 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     wall-hits-fci-unstructured REQUIRES BOUT_USE_METRIC_3D BOUT_HAS_PETSC
     zoidberg_unstructured_FOUND)
+  # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and
+  # zero ExB advection with the potential set
+  hermes_add_integrated_test(
+    wall-hits-fci-unstructured-np2 GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Cylindrical field lines into Dirichlet walls: balances with sheath losses
+  hermes_add_integrated_test(
+    wall-hits-cylindrical-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Flow diagnostics do not contain perpendicular flux components
+  hermes_add_integrated_test(
+    flow-diagnostics-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
   # Insulating walls: perpendicular transport keeps particles and energy
   hermes_add_integrated_test(
     insulating-walls-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
