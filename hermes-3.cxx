@@ -219,9 +219,9 @@ int Hermes::init(bool restarting) {
   // See https://github.com/boutproject/hermes-3/pull/688 for some issues that should be fixed.
   // Not with the shiftedmap transform, whose second slices are the values of
   // single cells
+  const auto& transform_type = Options::root()["mesh"]["paralleltransform"]["type"];
   const bool cell_to_cell_map =
-      Options::root()["mesh"]["paralleltransform"]["type"].withDefault<std::string>("")
-      == "shiftedmap";
+      transform_type.isSet() and transform_type.as<std::string>() == "shiftedmap";
   if (mesh->isFci() and (mesh->ystart > 1) and not cell_to_cell_map) {
     throw BoutException(
         "In Fci, MYG>1 is currently not implemented! Please use nslice=1 in Zoidberg :)");
