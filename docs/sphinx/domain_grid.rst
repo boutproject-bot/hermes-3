@@ -111,12 +111,39 @@ independently with ``zoidberg.unstructured`` (``pip install
 pinned in ``ci/requirements.txt``; see the example
 ``examples/stellarator-3D/dommaschk-3D-unstructured``). The nodes of a plane
 are stored along x and ``nz = 1``. Dirichlet wall nodes, if the grid has
-them, lie inside the x range with the evolving nodes (inner walls first,
-outer walls last; grid variable ``wall_node``: 0 evolving, 1 inner wall,
-2 outer wall), and ``MXG = 1``: the x guard cells are padding. The grid
-must have ``wall_layout = 1``, which current zoidberg always writes; grids
-made by older zoidberg versions (wall nodes in the x guard cells) are
-refused when the mesh is loaded and must be regenerated. The processor
+them, lie inside the x range with the evolving nodes (grid variable
+``wall_node``: 0 evolving, 1 inner wall, 2 outer wall), and ``MXG = 1``: the
+x guard cells are padding. The grid must have ``wall_layout = 1``, which
+current zoidberg always writes; grids made by older zoidberg versions (wall
+nodes in the x guard cells) are refused when the mesh is loaded and must be
+regenerated.
+
+Where the wall nodes sit along x is recorded in the grid integer
+``wall_placement`` (absent: 0). zoidberg's default, ``wall_placement =
+"spread"`` (written as 1), spreads the wall nodes evenly between the evolving
+nodes, so that every x-chunk of the processor split holds about the same
+number of evolving and of wall nodes. ``"ends"`` (0, also what files without
+the variable mean) puts the inner walls first and the outer walls last. A grid
+without wall nodes is always written with 0. Hermes-3 reads no positions from
+it: the wall nodes are the ones selected by ``wall_node``. Other values are
+refused when the mesh is loaded.
+
+.. warning::
+
+   Dump and restart files are indexed by x, so a restart is only valid on
+   the grid placement it was written with. The mesh writes ``wall_placement``
+   to every dump and restart file, and a restart whose value differs from
+   the grid's (absent: 0) is refused. A restart written on an "ends" grid
+   therefore cannot be continued on the "spread" grid of the same mesh, and
+   the reverse. There is no tool that permutes x in grids or restart files:
+   continue on the grid the run was started on, or regenerate the grid with
+   the same ``wall_placement`` it had (``wall_placement="ends"`` in
+   zoidberg) and keep it, or start again from the new grid. The grid script
+   of the tests, ``grids/fci_unstructured/create_unstructured_grids.py``,
+   regenerates a cached grid whose ``wall_placement`` differs from what it
+   would write now.
+
+The processor
 split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
 parallel interpolation weights come from the grid file:
 
@@ -134,8 +161,10 @@ every field whose x boundary is read from the input (e.g. ``Nh+``, ``Ph+``,
 ``Pe``, ``Vh+``) needs ``bndry_xin`` and ``bndry_xout`` set to
 ``dirichlet_node(value)``; other x boundary conditions stop with an error.
 ``sheath_boundary_fci`` applies the sheath where field lines leave through
-the outer x boundary (``mesh:outer_x = true``, the default); set
-``mesh:inner_x = true`` for sheaths where they leave through the inner wall.
+the outer x boundary (``mesh:outer_x = true``, the default). Hits of the
+inner wall are only part of the parallel boundary with ``mesh:inner_x =
+true`` (default ``false``): without it no sheath acts there (see
+:ref:`sec-sheath_boundary_fci`).
 
 Parallel heat conduction uses ``conduction_method = petscoperatork2`` by
 default if the grid file has its ``k2_*`` matrices, otherwise
@@ -147,16 +176,23 @@ energy sources.
 
 Components and options that use structured index-space stencils, boundary
 loops or Laplacian inversions stop with an error on unstructured grids: the
-components ``vorticity``, ``relax_potential``, ``electromagnetic``,
-``polarisation_drift``, ``diamagnetic_drift``, ``classical_diffusion`` and
-``neutral_mixed``; the species options ``low_n_diffuse_perp``,
-``low_p_diffuse_perp``, ``low_T_diffuse_perp``, ``hyper_z`` and
-``hyper_z_T``; ``neumann_boundary_average_z`` (in the ``N<species>``,
+components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
+``electromagnetic``, ``polarisation_drift``, ``diamagnetic_drift``,
+``classical_diffusion`` and ``neutral_mixed``; the species options
+``low_n_diffuse_perp``, ``low_p_diffuse_perp``, ``low_T_diffuse_perp``,
+``hyper_z`` and ``hyper_z_T``; ``neumann_boundary_average_z`` (in the ``N<species>``,
 ``P<species>`` or ``E<species>`` sections);
 ``braginskii_ion_viscosity:perpendicular``; and the recycling options
 ``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
-ExB advection is not implemented: it gives a warning, the X-Z flow is zero
-and ``poloidal_flows = true`` fails. Jacobian colouring (e.g.
-``solver:type = beuler`` with ``solver:use_coloring = true``) takes its
-pattern from the operators in the grid file (BOUT++ option
-``solver:stencil:parallel_hops``).
+ExB advection is not implemented: if the potential is set
+(``sheath_boundary_fci`` with ``always_set_phi = true``) it gives a warning
+and the ExB flow is zero. Jacobian colouring (e.g. ``solver:type = beuler``
+with ``solver:use_coloring = true``) takes its pattern from the operators in
+the grid file (BOUT++ option ``solver:stencil:parallel_hops``).
+
+With ``<species>:diagnose = true``, ``anomalous_diffusion`` adds nothing to
+the flow diagnostics on unstructured grids: the perpendicular operator has no
+flows through x and y cell faces there, so no ``pf/mf/ef<species>_tot_xlow``
+is written and nothing is added to ``pf/ef<species>_tot_ylow``. These are
+currently zero on FCI grids (structured and unstructured parallel advection):
+the parallel face-flow diagnostics are not computed on FCI.

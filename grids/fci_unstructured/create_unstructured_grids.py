@@ -11,18 +11,24 @@ variable ``wall_node``.
     python create_unstructured_grids.py            # Hermes-3 test grids
 
 Existing files are kept unless ``-f`` is given or they have another
-``wall_layout``. Every grid uses a fixed seed, so regenerating gives
+``wall_layout`` or ``wall_placement`` (absent: 0) than the script would write
+now (the Dirichlet walls are spread along x, ``wall_placement = 1``, unless the
+grid has no walls: 0). Restarts of a grid are refused on a grid with another
+``wall_placement``. Every grid uses a fixed seed, so regenerating gives
 identical data (only the random grid_id attribute differs).
 """
 
 import argparse
 import importlib.util
+import inspect
 import os
 import uuid
 from pathlib import Path
+from unittest import mock
 
 import netCDF4
 import numpy as np
+import zoidberg.unstructured as zu
 from zoidberg.field import Slab
 from zoidberg.unstructured import (
     UnstructuredPoloidalGrid,
@@ -166,9 +172,7 @@ def annulus_poloidal(mesh_size):
     inner = np.column_stack(
         (RSHIFT + 0.05 + 0.15 * np.cos(th), 0.02 + 0.12 * np.sin(th))
     )
-    (plane,) = gmsh_planes(
-        [outer], [inner], mesh_size=mesh_size, wall_layout=WALL_LAYOUT
-    )
+    (plane,) = gmsh_planes([outer], [inner], mesh_size=mesh_size)
     return plane
 
 
@@ -180,12 +184,45 @@ def file_wall_layout(filename):
         return int(f["wall_layout"][...])
 
 
+def file_wall_placement(filename):
+    """wall_placement of an existing grid file (absent: 0)"""
+    with netCDF4.Dataset(filename) as f:
+        if "wall_placement" not in f.variables:
+            return 0
+        return int(f["wall_placement"][...])
+
+
+class _Probe(Exception):
+    pass
+
+
+def expected_wall_placement(build):
+    """wall_placement that ``build`` would write: the grid is constructed (its
+    layout fixes the placement) but the grid data is not computed."""
+
+    def stop(grid, *args, **kwargs):
+        # zoidberg before 8d880ca has no walls_spread and writes no wall_placement
+        raise _Probe(int(getattr(grid, "walls_spread", 0)))
+
+    # make_test_grid sorts its keyword arguments by this signature
+    stop.__signature__ = inspect.signature(zu.build_grid_data)
+    with mock.patch.object(zu, "build_grid_data", stop):
+        try:
+            build(None)
+        except _Probe as probe:
+            return probe.args[0]
+    raise RuntimeError("build did not construct a zoidberg grid")
+
+
 def write(filename, force, build):
     if filename.exists() and not force:
-        if file_wall_layout(filename) == WALL_LAYOUT:
+        if file_wall_layout(filename) != WALL_LAYOUT:
+            print(filename, "exists with another wall_layout: regenerating")
+        elif file_wall_placement(filename) != expected_wall_placement(build):
+            print(filename, "exists with another wall_placement: regenerating")
+        else:
             print(filename, "exists")
             return
-        print(filename, "exists with another wall_layout: regenerating")
     tmpname = filename.parent / f".{uuid.uuid4()}.nc"
     build(str(tmpname))
     os.replace(tmpname, filename)
@@ -217,7 +254,6 @@ def main():
                 Ly=2.0 * np.pi,
                 k2=True,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -235,7 +271,6 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -252,7 +287,6 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=True,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -271,7 +305,6 @@ def main():
                 Ly=100.0,
                 walls_y=True,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -283,9 +316,7 @@ def main():
         folder / "US_closed_16.fci.grid.nc",
         args.force,
         # K2 (no walls): its conservation is tested as the default method
-        lambda fn: make_test_grid(
-            "bout_mms", 16, filename=fn, k2=True, wall_layout=WALL_LAYOUT
-        ),
+        lambda fn: make_test_grid("bout_mms", 16, filename=fn, k2=True),
     )
 
     folder = here / "US_cyl_walls"
@@ -302,7 +333,6 @@ def main():
             16,
             filename=fn,
             dirichlet_walls=True,
-            wall_layout=WALL_LAYOUT,
         ),
     )
 
@@ -322,7 +352,6 @@ def main():
                     ny=1,
                     Ly=2.0 * np.pi,
                     dirichlet_walls=True,
-                    wall_layout=WALL_LAYOUT,
                 ),
             )
 

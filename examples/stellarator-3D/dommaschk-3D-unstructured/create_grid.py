@@ -103,14 +103,12 @@ def main():
     outer = flux_surface_curves(field, ycoords, A2, 400, lines[1])
 
     print("Meshing the poloidal planes with gmsh")
-    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size, wall_layout=1)
+    planes = gmsh_planes(outer, inner, mesh_size=args.mesh_size)
     print(f"  {planes[0].n_nodes} nodes per plane")
 
     print("Computing maps, operators and metric")
-    # wall_layout=1: the wall nodes lie inside the x range (MXG = 1)
-    grid = UnstructuredGrid(
-        planes, ycoords, YPERIOD, dirichlet_walls=True, wall_layout=1
-    )
+    # The wall nodes lie inside the x range (MXG = 1)
+    grid = UnstructuredGrid(planes, ycoords, YPERIOD, dirichlet_walls=True)
     # Near-isotropic gmsh meshes: 4 extra nodes in the face-gradient fits are
     # as accurate as the default 16 and need about a quarter fewer nonzeros
     # The walls are flux surfaces, so there are no parallel boundaries: pin the

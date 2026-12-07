@@ -127,6 +127,49 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     }
   }
 
+  if (N.isFci() and mesh->isUnstructured()) {
+    // All terms in one call, so that terms with the same f share the face
+    // gradient. No flows are set: the operator has no flows through x and y
+    // cell faces on unstructured meshes, only the R and Z components of the
+    // cell-averaged flux vector (a flux density), which must not be saved as
+    // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
+    // which would read the flows, refuses unstructured meshes
+    std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
+    if (include_D) {
+      auto AA = get<BoutReal>(species["AA"]);
+      terms.push_back({anomalous_D, &N});
+      terms.push_back({AA * V * anomalous_D, &N});
+      terms.push_back({(3. / 2) * T * anomalous_D, &N});
+    }
+    if (include_chi) {
+      terms.push_back({anomalous_chi * N, &T});
+    }
+    if (include_nu) {
+      auto AA = get<BoutReal>(species["AA"]);
+      terms.push_back({anomalous_nu * AA * N, &V});
+    }
+    const std::vector<Field3D> sources = dagp_op->apply(terms, nullptr, nullptr, false);
+
+    // Add to the state in the same order as below
+    std::size_t i = 0;
+    auto add_term = [&](const std::string& source) {
+      add(species[source], sources[i]);
+      ++i;
+    };
+    if (include_D) {
+      add_term("density_source");
+      add_term("momentum_source");
+      add_term("energy_source");
+    }
+    if (include_chi) {
+      add_term("energy_source");
+    }
+    if (include_nu) {
+      add_term("momentum_source");
+    }
+    return;
+  }
+
   Field3D flow_xlow, flow_ylow; // Flows through cell faces
 
   if (include_D) {
