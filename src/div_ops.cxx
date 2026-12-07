@@ -31,9 +31,11 @@
 #include <bout/derivs.hxx>
 #include <bout/field.hxx>
 #include <bout/field3d.hxx>
+#include <bout/fv_ops.hxx>
 #include <bout/fv_ops_impl.hxx>
 #include <bout/globals.hxx>
 #include <bout/mesh.hxx>
+#include <bout/options.hxx>
 #include <bout/output.hxx>
 #include <bout/region.hxx>
 #include <bout/utils.hxx>
@@ -119,6 +121,18 @@ void MC(Stencil1D& n) {
 Field3D Div_n_bxGrad_f_B_XPPM(const Field3D& n, const Field3D& f, bool bndry_flux,
                               bool poloidal, bool positive) {
   Field3D result{0.0};
+
+  if (FV::ExBAdvectionShiftedMap::available(mesh)) {
+    // A list of cells (shiftedmap) whose grid gives each face a coefficient
+    // for the ExB flow: BOUT++ takes the flow through the faces. The x and z
+    // neighbours in index space used below are unrelated cells on a list.
+    // First order, and without the flow of an axisymmetric potential along
+    // the flux surfaces (poloidal).
+    const auto& units = Options::root()["units"];
+    static const FV::ExBAdvectionShiftedMap exb{mesh, units["meters"].as<BoutReal>(),
+                                                units["Tesla"].as<BoutReal>()};
+    return exb(n, f, bndry_flux);
+  }
 
   if (mesh->isUnstructured()) {
     // The ExB advection uses structured x/z neighbours, which are unrelated

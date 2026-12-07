@@ -1,0 +1,47 @@
+# ExB advection of a density through the faces of a list of cells of any
+# shape (shiftedmap parallel transform). The grid is written by runtest.
+nout = 1
+timestep = 1e-3
+
+MXG = 0
+MYG = 2
+
+[mesh]
+file = "faces_map.nc"
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = shiftedmap
+
+[input:grid_variables]
+n_a = field3d
+n_p = field3d
+p_a = field3d
+p_p = field3d
+p_c = field3d
+
+[solver]
+type = pvode
+rtol = 1e-10
+atol = 1e-12
+
+[hermes]
+components = d+, adhoc_potential
+Nnorm = 1e19  # Reference density [m^-3]
+Bnorm = 2     # Reference magnetic field [T]
+Tnorm = 50    # Reference temperature [eV]
+
+[adhoc_potential]
+# [V]
+phi = 50 * (gridvar:p_a * sin(z + gridvar:p_p) + 0.5 * gridvar:p_a * cos(2 * z) + gridvar:p_c)
+use_sheath_potential = false
+
+[d+]
+type = evolve_density
+AA = 2
+charge = 1
+diagnose = true  # writes the time derivative
+
+[Nd+]
+function = 1 + gridvar:n_a * cos(z + gridvar:n_p) + 0.1 * sin(3 * z - gridvar:n_p)
+bndry_all = neumann

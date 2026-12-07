@@ -593,6 +593,9 @@ if(HERMES_TESTS)
   # cells, against the structured mesh
   hermes_add_integrated_test(transport-shiftedmap REQUIRES BOUT_USE_METRIC_3D
                              zoidberg_shiftedmap_FOUND)
+  # ExB advection through the faces of a list of cells of any shape
+  hermes_add_integrated_test(exb-shiftedmap REQUIRES BOUT_USE_METRIC_3D
+                             zoidberg_shiftedmap_FOUND)
   # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and zero
   # ExB advection with the potential set
   hermes_add_integrated_test(

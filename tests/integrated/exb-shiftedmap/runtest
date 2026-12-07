@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""ExB advection on a list of cells of any shape (shiftedmap).
+
+All ExB advection goes through Div_n_bxGrad_f_B_XPPM, which on such a list
+takes the flow through the faces from BOUT++ (FV::ExBAdvectionShiftedMap).
+Checked here: the time derivative of the density in Hermes-3's units, on 1
+and 2 processors, against the same formulas written with numpy from the
+coefficients of the grid file:
+
+    flow out of a cell through a face, per unit of density
+        = coefficient * (difference in z of the potential on the face)
+
+with the density of the cell the flow leaves, the neighbours along the field
+at the toroidal angle the field line reaches, and the flow through the z
+faces from the same face potentials relative to the cell's own.
+"""
+
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+from boutdata.collect import collect
+from boututils.run_wrapper import launch_safe
+from netCDF4 import Dataset
+from zoidberg import shiftedmap
+
+NR, NP, NZ = 3, 5, 16
+Z = np.arange(NZ) * 2 * np.pi / NZ
+TOLERANCE = 1e-10
+
+if not hasattr(shiftedmap, "recast_faces"):
+    print("zoidberg.shiftedmap has no recast_faces: skipped")
+    sys.exit(77)
+
+
+def write_faces(path):
+    """NR flux tubes of NP cells between two targets, tube 0 at the core
+    boundary, as a flat-cell grid file (variables us_*)"""
+    rng = np.random.default_rng(5)
+    ncells = NR * NP
+    cells = rng.permutation(ncells).reshape(NR, NP)
+    faces, ghosts = [], []  # faces: L, R, kind, flux, kpar, tiso
+
+    def ghost(kind):
+        ghosts.append(kind)
+        return ncells + len(ghosts) - 1
+
+    for r in range(NR):
+        for p in range(NP):
+            c = cells[r, p]
+            flux = 0.3 + 0.1 * r
+            if p + 1 < NP:
+                faces.append((c, cells[r, p + 1], 0, flux, 2.0 + r + p, 0.4))
+            else:
+                faces.append((c, ghost(2), 2, flux, 0.0, 0.0))
+            if p == 0:
+                faces.append((c, ghost(2), 2, -flux, 0.0, 0.0))
+            if r + 1 < NR:
+                faces.append((cells[r + 1, p], c, 0, 0.0, 0.0, 1.0))
+            if r == 0:
+                faces.append((c, ghost(1), 1, 0.0, 0.0, 0.9))
+    nall = ncells + len(ghosts)
+    radial = np.zeros(nall, int)
+    radial[cells.ravel()] = np.repeat(np.arange(NR), NP)
+    v = {
+        "us_kind": np.concatenate([np.zeros(ncells, int), ghosts]),
+        # Volumes per radian [m^3] and fields [T] of a small machine
+        "us_vol": np.concatenate(
+            [1e-4 * (0.5 + rng.random(ncells)), np.zeros(len(ghosts))]
+        ),
+        "us_B": 1.5 + rng.random(nall),
+        "us_Bt": 1.2 + 0.2 * rng.random(nall),
+        "us_R": 0.8 + 0.3 * rng.random(nall),
+        "us_Z": rng.random(nall),
+        "us_psi": 0.01 * radial + 0.001 * rng.random(nall),
+    }
+    for k, var in enumerate(("L", "R", "kind", "flux", "kpar", "tiso")):
+        v[f"us_face_{var}"] = np.array([f[k] for f in faces])
+    v["us_face_tperp"] = 0.5 * v["us_face_tiso"]
+    v["us_face_B"] = 1.5 + rng.random(len(faces))
+    angle = 2 * np.pi * rng.random(len(faces))
+    v["us_face_nR"], v["us_face_nZ"] = np.cos(angle), np.sin(angle)
+    v["us_face_length"] = 0.01 + 0.02 * rng.random(len(faces))
+    v["us_face_Bp"] = 0.2 + 0.3 * rng.random(len(faces))
+    angle = 2 * np.pi * rng.random(nall)
+    v["us_bR"], v["us_bZ"] = 0.1 * np.cos(angle), 0.1 * np.sin(angle)
+    with Dataset(path, "w") as d:
+        d.createDimension("us_cell", nall)
+        d.createDimension("us_face", len(faces))
+        for var, value in v.items():
+            dim = "us_face" if var.startswith("us_face") else "us_cell"
+            d.createVariable(var, "i4" if value.dtype.kind == "i" else "f8", (dim,))[
+                ...
+            ] = value
+
+
+def exb_advection(flat, ncolumns, n, phi):
+    """Div(n b x Grad(phi) / B) for fields [cell, z] that hold the boundary
+    cells too, in the units of the grid file's coefficients and volumes"""
+    k = np.arange(NZ // 2 + 1)
+
+    def above(f):
+        return np.roll(f, -1, axis=1)
+
+    def below(f):
+        return np.roll(f, 1, axis=1)
+
+    own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
+    out, up, down = np.zeros(n.shape), np.zeros(n.shape), np.zeros(n.shape)
+    for kind, name in (
+        ("xmap", "inner"),
+        ("xmap", "outer"),
+        ("pmap", "forward"),
+        ("pmap", "backward"),
+    ):
+        x = flat[f"{kind}_{name}_x"]
+        has = (x >= 0) & (x < ncolumns)
+        nb = np.where(has, 2 * x + flat[f"{kind}_{name}_y"], 0).astype(int)
+        coef = np.where(has, flat[f"xmap_{name}_exb"], 0.0)[:, None]
+        angle = flat[f"pmap_{name}_dzeta"] if kind == "pmap" else np.zeros(len(x))
+        phase = np.exp(1j * k * angle[:, None])
+        phi_s = np.fft.irfft(np.fft.rfft(phi[nb], axis=1) * phase, NZ, axis=1)
+        n_s = np.fft.irfft(np.fft.rfft(n[nb], axis=1) * phase, NZ, axis=1)
+        face_up = 0.25 * (phi + above(phi) + phi_s + above(phi_s))
+        face_down = 0.25 * (phi + below(phi) + phi_s + below(phi_s))
+        flow = coef * (face_up - face_down)
+        out += flow * np.where(flow > 0, n, n_s)
+        up -= coef * (face_up - own_up)
+        down -= coef * (face_down - own_down)
+    out += up * np.where(up > 0, n, above(n)) - down * np.where(down > 0, below(n), n)
+    return out / (flat["J"] * 2 * np.pi / NZ)[:, None]
+
+
+write_faces("faces.nc")
+out = shiftedmap.recast_faces("faces.nc", "faces_map.nc")
+boundary = out["boundary"]
+ncells = len(boundary)
+ncolumns = ncells // 2
+domain = boundary == 0
+with Dataset("faces_map.nc") as d:
+    flat = {
+        var: np.asarray(d[var][...]).reshape(ncells)
+        for var in d.variables
+        if d[var].ndim == 2
+    }
+if "xmap_inner_exb" not in flat:
+    print("zoidberg.shiftedmap.recast_faces has no E x B coefficients: skipped")
+    sys.exit(77)
+
+# Fields of the input file: amplitudes and phases that differ in each cell.
+# A boundary cell has the values of the cell it bounds.
+rng = np.random.default_rng(23)
+amplitude = {name: rng.random(ncells) for name in ("n_a", "n_p", "p_a", "p_p", "p_c")}
+amplitude["n_a"] *= 0.3
+amplitude["n_p"] *= 6
+amplitude["p_p"] *= 6
+bounded = np.where(boundary == 1)[0] - 1
+for value in amplitude.values():
+    value[bounded + 1] = value[bounded]
+with Dataset("faces_map.nc", "a") as d:
+    d.createVariable("nz", "i4")[...] = NZ
+    for name, value in amplitude.items():
+        d.createVariable(name, "f8", ("x", "y"))[...] = value.reshape(ncolumns, 2)
+a = {name: value[:, None] for name, value in amplitude.items()}
+density = 1 + a["n_a"] * np.cos(Z + a["n_p"]) + 0.1 * np.sin(3 * Z - a["n_p"])
+potential = (
+    a["p_a"] * np.sin(Z + a["p_p"]) + 0.5 * a["p_a"] * np.cos(2 * Z) + a["p_c"]
+)  # / 50 V
+rate = exb_advection(flat, ncolumns, density, potential)
+
+success = True
+for nproc in (1, 2):
+    path = Path(f"np{nproc}")
+    path.mkdir(exist_ok=True)
+    shutil.copy("data/BOUT.inp", path)
+    status, output = launch_safe(
+        f"../../../hermes-3 -d {path} NXPE={nproc}", nproc=nproc, pipe=True
+    )
+    path.joinpath("run.log").write_text(output)
+    if status != 0:
+        print(output)
+        sys.exit(1)
+    rho_s0 = float(collect("rho_s0", path=str(path), info=False))
+    b_norm = float(collect("Bnorm", path=str(path), info=False))
+    # The potential is in units of Tnorm, lengths in rho_s0, fields in Bnorm,
+    # times in 1 / Omega_ci = Bnorm rho_s0^2 / Tnorm
+    expected = -rate * b_norm * rho_s0**2
+    result = collect("ddt(Nd+)", path=str(path), info=False, tind=0).reshape(ncells, NZ)
+    size = np.max(np.abs(expected[domain]))
+    error = np.max(np.abs(result - expected)[domain]) / size
+    print(
+        f"{nproc} processor(s): d(Nd+)/dt differs by {error:.2e} of its largest value {size:.2e}"
+    )
+    if not error < TOLERANCE or not size > 1e-6:
+        success = False
+
+if success:
+    print(" => Test passed")
+    sys.exit(0)
+print(" => Test failed")
+sys.exit(1)
