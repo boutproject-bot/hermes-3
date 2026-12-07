@@ -184,10 +184,11 @@ components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
 ``P<species>`` or ``E<species>`` sections);
 ``braginskii_ion_viscosity:perpendicular``; and the recycling options
 ``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
-Jacobian colouring (e.g. ``solver:type = beuler`` with
-``solver:use_coloring = true``) is not supported either. ExB advection is
-not implemented: if the potential is set (``sheath_boundary_fci`` with
-``always_set_phi = true``) it gives a warning and the ExB flow is zero.
+ExB advection is not implemented: if the potential is set
+(``sheath_boundary_fci`` with ``always_set_phi = true``) it gives a warning
+and the ExB flow is zero. Jacobian colouring (e.g. ``solver:type = beuler``
+with ``solver:use_coloring = true``) takes its pattern from the operators in
+the grid file (BOUT++ option ``solver:stencil:parallel_hops``).
 
 With ``<species>:diagnose = true``, ``anomalous_diffusion`` adds nothing to
 the flow diagnostics on unstructured grids: the perpendicular operator has no
