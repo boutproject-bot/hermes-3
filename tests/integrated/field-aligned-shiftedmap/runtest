@@ -14,10 +14,12 @@
 # grid.
 #
 # With fci_reconstruct the parallel advection on the map uses the fluxes of
-# the field-aligned operators. The two runs (the map on 1 and 2
-# processors) must then have the same time derivatives of the initial state
-# and the same state at the end. Without the option the time derivatives
-# must differ, which shows that the comparison can fail.
+# the field-aligned operators. The runs on the map (on 1 and 2 processors
+# with one y guard cell, and with two y guard cells, where the cells are
+# stored in two rows) must then have the same time derivatives of the
+# initial state and the same state at the end as the structured mesh.
+# Without the option the time derivatives must differ, which shows that the
+# comparison can fail.
 
 import sys
 from pathlib import Path
@@ -88,7 +90,8 @@ def get(name, var, cells=None):
         return f
     xs, ys = cells
     result = np.full((f.shape[0], NR, NY, NZ), np.nan)
-    result[:, xs - MXG, ys, :] = f[:, :, 0, :]
+    # The list of cells, stored in one row or (for two y guard cells) in two
+    result[:, xs - MXG, ys, :] = f.reshape(f.shape[0], -1, NZ)
     assert np.all(np.isfinite(result))
     return result
 
@@ -109,13 +112,21 @@ reconstruct = " h+:fci_reconstruct=true e:fci_reconstruct=true"
 run("mapped", mapped + reconstruct)
 run("mapped_np2", mapped + reconstruct + " NXPE=2", nproc=2)
 run("mapped_first_order", mapped)
+# Two parallel slices in each direction: the faces of the neighbouring cells
+# are reconstructed from the values two steps along the field
+cells_two = shiftedmap.recast("structured.nc", "mapped_myg2.nc", mxg=MXG, seed=3, myg=2)
+assert all(np.array_equal(a, b) for a, b in zip(cells, cells_two))
+two_slices = (
+    "MXG=0 MYG=2 mesh:file=mapped_myg2.nc mesh:paralleltransform:type=shiftedmap"
+)
+run("mapped_two_slices", two_slices + reconstruct + " NXPE=2", nproc=2)
 
 ok = True
 for var in VARIABLES:
     s = get("structured", var)
     s_ddt = get("structured", f"ddt({var})")[0]
     first_order = difference(s_ddt, get("mapped_first_order", f"ddt({var})", cells)[0])
-    for name in ("mapped", "mapped_np2"):
+    for name in ("mapped", "mapped_np2", "mapped_two_slices"):
         m = get(name, var, cells)
         start, end = difference(s[0], m[0]), difference(s[-1], m[-1])
         ddt = difference(s_ddt, get(name, f"ddt({var})", cells)[0])
