@@ -32,7 +32,6 @@ def builder(walls, placement="spread"):
             ny=1,
             Ly=2.0 * np.pi,
             dirichlet_walls=walls,
-            wall_layout=cug.WALL_LAYOUT,
             wall_placement=placement,
         )
 

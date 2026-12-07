@@ -172,9 +172,7 @@ def annulus_poloidal(mesh_size):
     inner = np.column_stack(
         (RSHIFT + 0.05 + 0.15 * np.cos(th), 0.02 + 0.12 * np.sin(th))
     )
-    (plane,) = gmsh_planes(
-        [outer], [inner], mesh_size=mesh_size, wall_layout=WALL_LAYOUT
-    )
+    (plane,) = gmsh_planes([outer], [inner], mesh_size=mesh_size)
     return plane
 
 
@@ -256,7 +254,6 @@ def main():
                 Ly=2.0 * np.pi,
                 k2=True,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -274,7 +271,6 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -291,7 +287,6 @@ def main():
                 ny=1,
                 Ly=2.0 * np.pi,
                 dirichlet_walls=True,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -310,7 +305,6 @@ def main():
                 Ly=100.0,
                 walls_y=True,
                 dirichlet_walls=False,
-                wall_layout=WALL_LAYOUT,
             ),
         )
 
@@ -322,9 +316,7 @@ def main():
         folder / "US_closed_16.fci.grid.nc",
         args.force,
         # K2 (no walls): its conservation is tested as the default method
-        lambda fn: make_test_grid(
-            "bout_mms", 16, filename=fn, k2=True, wall_layout=WALL_LAYOUT
-        ),
+        lambda fn: make_test_grid("bout_mms", 16, filename=fn, k2=True),
     )
 
     folder = here / "US_cyl_walls"
@@ -341,7 +333,6 @@ def main():
             16,
             filename=fn,
             dirichlet_walls=True,
-            wall_layout=WALL_LAYOUT,
         ),
     )
 
@@ -361,7 +352,6 @@ def main():
                     ny=1,
                     Ly=2.0 * np.pi,
                     dirichlet_walls=True,
-                    wall_layout=WALL_LAYOUT,
                 ),
             )
 

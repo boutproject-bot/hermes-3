@@ -101,7 +101,6 @@ def make_grid():
         dirichlet_walls=True,
         map_walls=False,
         near_wall_hits=True,
-        wall_layout=1,
     )
 
 

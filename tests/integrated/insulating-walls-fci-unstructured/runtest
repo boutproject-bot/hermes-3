@@ -66,7 +66,6 @@ def make_grid(name, perp_walls):
         near_wall_hits=True,
         perp_walls=perp_walls,
         k2=False,
-        wall_layout=1,
     )
 
 

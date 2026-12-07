@@ -71,7 +71,6 @@ def make_grid():
         ny=NY,
         Ly=LY,
         dirichlet_walls=True,
-        wall_layout=1,
     )
 
 
