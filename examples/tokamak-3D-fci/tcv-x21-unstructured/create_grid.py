@@ -25,11 +25,17 @@ is given.
 
 import argparse
 import importlib.util
+import inspect
+import os
 from pathlib import Path
 
 import numpy as np
 import zoidberg
-from zoidberg.unstructured import gmsh_planes, make_unstructured_grid
+from zoidberg.unstructured import (
+    build_grid_data,
+    gmsh_planes,
+    make_unstructured_grid,
+)
 
 # Parameters of zoidberg's examples/tcv.py (fac = 0.5)
 FAC = 0.5
@@ -47,6 +53,13 @@ def load_tcv(path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.tcv_x21
+
+
+def available_cores():
+    """Number of cores this process may use"""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
 
 
 def main():
@@ -74,8 +87,17 @@ def main():
     parser.add_argument(
         "--processes",
         type=int,
-        default=2,
-        help="worker processes for the per-plane operators (identical result)",
+        default=1,
+        help="worker processes for the per-plane operators (identical result); "
+        "each holds one plane or plane pair in memory. Default: 1",
+    )
+    parser.add_argument(
+        "--trace-processes",
+        type=int,
+        default=min(8, available_cores()),
+        help="worker processes for the field-line tracing (identical result); "
+        "they need little memory. Default: the number of available cores, at "
+        "most 8",
     )
     args = parser.parse_args()
 
@@ -112,11 +134,17 @@ def main():
         mesh_size=args.mesh_size,
         wall_size=args.wall_size,
         wall_distance=args.wall_distance,
-        wall_layout=1,
     )
     print(f"  {planes[0].n_nodes} nodes per plane")
 
     print("Computing maps, operators and metric")
+    # The tracing can use more workers than the memory-heavy operators
+    # (zoidberg versions without trace_processes trace with --processes)
+    options = {}
+    if "trace_processes" in inspect.signature(build_grid_data).parameters:
+        options["trace_processes"] = args.trace_processes
+    else:
+        print("  this zoidberg has no trace_processes: tracing with --processes")
     # map_walls=False and near_wall_hits=True: heat carried along the field
     # lines leaves through the walls only via the sheath, and end points
     # between the last plasma nodes and the wall are sheath points, as
@@ -127,12 +155,12 @@ def main():
         tcv.magnetic_field,
         ny=NY,
         Ly=2 * np.pi / SYMMETRY,
+        # The wall nodes lie inside the x range (MXG = 1)
         dirichlet_walls=True,
         map_walls=False,
         near_wall_hits=True,
         processes=args.processes,
-        # The wall nodes lie inside the x range (MXG = 1)
-        wall_layout=1,
+        **options,
     )
     print("Created", filename)
 

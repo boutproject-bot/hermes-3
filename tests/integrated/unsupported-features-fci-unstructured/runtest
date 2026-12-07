@@ -3,9 +3,10 @@
 # Components and options that use structured (index-space) perpendicular
 # operators, boundary loops, Laplacian inversions or Jacobian colouring
 # must stop with a clear error on unstructured FCI grids instead of giving
-# silently wrong results. Also checks that the base input runs and that an
+# silently wrong results. Also checks that the base input runs, that an
 # expression in the index coordinate x stops (and only warns with
-# input:allow_index_coordinates = true).
+# input:allow_index_coordinates = true), and that the removed option
+# use_petsc_operator stops with an error that names its replacement.
 
 import sys
 from pathlib import Path
@@ -24,6 +25,11 @@ COLOURING = "Jacobian colouring is not supported on unstructured meshes"
 INDEX_COORDINATE = "uses the index coordinate x or z on an unstructured mesh"
 # Only in the error, not in the warning
 INDEX_ERROR = "or set input:allow_index_coordinates = true"
+# braginskii_conduction, for any value of the removed option
+PETSC_OPERATOR = (
+    "The option use_petsc_operator has been removed. Remove it from the input; "
+    "for the PETSc support-operator method set conduction_method = petscoperator"
+)
 WALL_NODES = (
     "holds Dirichlet wall nodes, which only 'dirichlet_node(value)' sets correctly"
 )
@@ -68,6 +74,12 @@ CASES = [
         "hermes:components=h+,polarisation_drift",
         True,
         guard("Component polarisation_drift"),
+    ),
+    (
+        "adhoc_potential",
+        "hermes:components=h+,adhoc_potential",
+        True,
+        guard("Component adhoc_potential"),
     ),
     (
         "diamagnetic_drift",
@@ -163,6 +175,18 @@ CASES = [
         ),
         True,
         guard("low_p_diffuse_perp"),
+    ),
+    (
+        "use_petsc_operator = true (removed)",
+        "hermes:components=h+,braginskii_conduction use_petsc_operator=true",
+        True,
+        PETSC_OPERATOR,
+    ),
+    (
+        "use_petsc_operator = false (removed)",
+        "hermes:components=h+,braginskii_conduction use_petsc_operator=false",
+        True,
+        PETSC_OPERATOR,
     ),
     ("ordinary x boundary at wall nodes", "Nh+:bndry_xin=neumann", True, WALL_NODES),
     (

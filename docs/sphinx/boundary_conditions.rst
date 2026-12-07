@@ -317,6 +317,39 @@ sheath_boundary_insulating
 
 WIP
 
+.. _sec-sheath_boundary_fci:
+
+sheath_boundary_fci
+^^^^^^^^^^^^^^^^^^^
+
+Sheath boundary for FCI meshes (structured and unstructured). The sheath
+acts at the parallel boundary points: the cells from which a field line
+leaves the domain through a wall before it reaches the next poloidal plane.
+The Bohm condition, the sheath heat transmission (``gamma_e``, ``gamma_i``)
+and the extrapolation of density, temperature and pressure are applied
+there, on the face half way along the field line.
+
+Which wall hits are part of the parallel boundary is selected in the
+``[mesh]`` section, not with ``lower_y`` / ``upper_y`` (these are not read on
+FCI meshes):
+
+.. code-block:: ini
+
+   [mesh]
+   outer_x = true   # Field lines that leave through the outer x wall (default true)
+   inner_x = false  # Field lines that leave through the inner x wall (default false)
+
+With the defaults, field lines that hit the **inner** wall are not in the
+parallel boundary: no sheath condition is applied where they end. Set ``mesh:inner_x = true`` if field lines
+end on the inner wall (e.g. a limiter or a slab with a radial field
+component, as in ``tests/integrated/wall-hits-fci-unstructured``). On
+unstructured grids the inner and the outer wall are the two walls marked in
+the grid file (zoidberg ``UnstructuredPoloidalGrid.walls``).
+
+With ``always_set_phi = true`` the component sets the potential ``phi``. On
+unstructured grids ExB advection is not implemented: it is zero (with a
+warning), while the parallel electric field still acts on the ions.
+
 
 
 .. _sec-recycling:
@@ -599,7 +632,8 @@ The two types of reflection are as follows:
 
 - Fast reflection, where a neutral atom hits the wall and reflects having lost some energy,
 - Thermal reflection, where a neutral atom hits the wall, recombines into a molecule, and then
-  is assumed to immediately dissociate at the Franck Condon dissociation temperature of 3eV.
+  is assumed to immediately dissociate at the Franck Condon dissociation temperature
+  (3eV by default).
 
 They are both implemented as a neutral energy sink calculated
 from the cooling heat flux :math:`Q_{cool}`:
@@ -615,7 +649,8 @@ from the cooling heat flux :math:`Q_{cool}`:
 
 Where :math:`Q_{incident}` is the neutral heat flux incident on the wall, :math:`Q_{fast}` is the
 returning heat flux from fast reflection, :math:`Q_{thermal}` is the returning heat flux from thermal reflection
-and :math:`T_{FC}` is the Franck-Condon dissociation temperature, currently hardcoded to 3eV.
+and :math:`T_{FC}` is the Franck-Condon dissociation temperature, set in eV with the option
+``thermal_refl_temperature`` (default 3eV). The same value is used at all walls (target, SOL and PFR).
 Note that the fast and incident heat flux are both of a Maxwellian distribution, and so their
 formula corresponds to the 1 dimensional static Maxwellian heat flux and :math:`v_{th}^{x}` the
 corresponding 1D static Maxwellian thermal velocity (Stangeby p.69).
@@ -652,6 +687,8 @@ reflection by default so that it is compatible with a model of any dimensionalit
    target_fast_refl_fraction = 0.80
    sol_fast_refl_fraction = 0.80
    pfr_fast_refl_fraction = 0.80
+
+   thermal_refl_temperature = 3.0  # Franck-Condon temperature [eV]
 
 .. doxygenstruct:: NeutralBoundary
    :members:

@@ -410,7 +410,9 @@ The
       energy estimate. It is the default on unstructured FCI grids whose
       grid file has no ``k2_*`` matrices; ``Original`` is the default on
       structured grids. It replaces the removed top-level option
-      ``use_petsc_operator = true``; that option counted half of the heat
+      ``use_petsc_operator = true`` (an input that still sets
+      ``use_petsc_operator`` stops, in ``braginskii_conduction`` with an
+      error that names ``conduction_method = petscoperator``); that option counted half of the heat
       flux through the parallel boundaries, ``petscoperator`` excludes it
       (the sheath boundary condition removes it), so results differ from
       those of the old option wherever the gradient at a parallel boundary
