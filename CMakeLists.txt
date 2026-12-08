@@ -601,6 +601,10 @@ if(HERMES_TESTS)
   # gradient of the flux limiter, and the wall at the targets
   hermes_add_integrated_test(neutrals-shiftedmap REQUIRES BOUT_USE_METRIC_3D
                              zoidberg_shiftedmap_FOUND)
+  # The vorticity equation on a list of cells: potential, E x B advection,
+  # diamagnetic current
+  hermes_add_integrated_test(vorticity-shiftedmap REQUIRES BOUT_USE_METRIC_3D
+                             BOUT_HAS_PETSC zoidberg_shiftedmap_FOUND)
   # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and zero
   # ExB advection with the potential set
   hermes_add_integrated_test(

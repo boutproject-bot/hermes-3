@@ -193,6 +193,14 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
     // Set coefficients for Boussinesq solve
     laplacexy->setCoefs(average_atomic_mass / SQ(DC(coord->Bxy())), 0.0);
   }
+  // A list of cells of any shape (shiftedmap parallel transform): the
+  // potential solve and the E x B flows go through the faces of the cells
+  cell_list = FV::ExBAdvectionShiftedMap::available(mesh);
+  if (cell_list) {
+    // The solver for lists of cells. Its face coefficients are lengths [m]
+    options["laplacian"]["type"].overrideDefault<std::string>("shiftedmap");
+    options["laplacian"]["length_unit"].overrideDefault(Lnorm);
+  }
   phiSolver = Laplacian::create(&options["laplacian"]);
   // Set coefficients for Boussinesq solve
   phiSolver->setCoefC(average_atomic_mass / SQ(coord->Bxy()));
@@ -215,6 +223,22 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
 
     phiSolver->setInnerBoundaryFlags(INVERT_SET);
     phiSolver->setOuterBoundaryFlags(INVERT_SET);
+  }
+
+  if (cell_list) {
+    if (split_n0 or collisional_friction or include_viscosity or vort_dissipation
+        or phi_dissipation or phi_sheath_dissipation or damp_core_vorticity
+        or phi_boundary_relax or not exb_advection_simplified) {
+      throw BoutException(
+          "vorticity on a list of cells (shiftedmap) has the potential solve, E x B "
+          "advection, the diamagnetic current and the parallel current. Switch off "
+          "split_n0, collisional_friction, viscosity, vort_dissipation, "
+          "phi_dissipation, phi_sheath_dissipation, damp_core_vorticity and "
+          "phi_boundary_relax, and keep exb_advection_simplified");
+    }
+    // The cells stored for the core boundary hold the potential on it
+    mesh->get(list_boundary, "xmap_boundary", 0.0);
+    phiSolver->setInnerBoundaryFlags(INVERT_SET);
   }
 
   // Read curvature vector
@@ -281,6 +305,12 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
     }
     setPermissions(readIfSet("species:e:temperature", Regions::Interior));
   }
+  if (cell_list) {
+    // The potential on the core boundary comes from the electron temperature
+    setPermissions(readIfSet("species:e:AA"));
+    setPermissions(readIfSet("species:e:temperature", Regions::Interior));
+  }
+
   if (collisional_friction or include_viscosity) {
     setPermissions(readOnly("species:{charged}:density", Regions::Interior));
     setPermissions(readIfSet("species:{all_species}:charge"));
@@ -323,6 +353,29 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
   Jdia.y = 0.0;
   Jdia.z = 0.0;
   Jdia.covariant = Curlb_B.covariant;
+
+  if (cell_list) {
+    // b x Grad(P) / B is the diamagnetic current and b x Grad(phi) / B the
+    // E x B velocity: on a list of cells their divergences are flows through
+    // the faces, with the same coefficients as the E x B advection
+    const Field3D one{1.0, mesh};
+    const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, false, false);
+    Field3D P_total{0.0, mesh};
+    for (auto& kv : allspecies.getChildren()) {
+      const GuardedOptions species = allspecies[kv.first];
+      if (!(IS_SET_NOBOUNDARY(species["pressure"]) and IS_SET(species["charge"]))) {
+        continue;
+      }
+      if (fabs(get<BoutReal>(species["charge"])) < 1e-5) {
+        continue;
+      }
+      const auto P = GET_NOBOUNDARY(Field3D, species["pressure"]);
+      // P Div(v_E) balances the diamagnetic term in the vorticity equation
+      subtract(species["energy_source"], P * div_vE);
+      P_total += P;
+    }
+    return Div_n_bxGrad_f_B_XPPM(one, P_total, false, false);
+  }
 
   const Vector3D Grad_phi = Grad(phi);
 
@@ -404,7 +457,24 @@ void Vorticity::transform_impl(GuardedOptions& state) {
     Pi_hat = calculatePihat(state["species"]);
   }
 
-  if (phi_boundary_relax) {
+  if (cell_list) {
+    // The potential on the core boundary: from the electron temperature
+    // there, averaged in z, as for j = 0 at a sheath. The solver takes it
+    // from the cells stored for the boundary
+    BoutReal sheathmult = 0.0;
+    Field3D Te{0.0, mesh};
+    if (state["species"]["e"].isSet("temperature")) {
+      const BoutReal Me_Mp = get<BoutReal>(state["species"]["e"]["AA"]);
+      sheathmult = log(0.5 * sqrt(1. / (Me_Mp * PI)));
+      Te = GET_NOBOUNDARY(Field3D, state["species"]["e"]["temperature"]);
+    }
+    const Field2D Te_mean = DC(Te);
+    BOUT_FOR(i, phi.getRegion("RGN_NOBNDRY")) {
+      if (list_boundary[i] > 0.5) {
+        phi[i] = sheathmult * Te_mean[i];
+      }
+    }
+  } else if (phi_boundary_relax) {
     // Update the boundary regions by relaxing towards zero gradient
     // on a given timescale.
 
@@ -571,7 +641,7 @@ void Vorticity::transform_impl(GuardedOptions& state) {
 
   Field3D phi_plus_pi = phi + Pi_hat;
 
-  if (mesh->firstX()) {
+  if (not cell_list and mesh->firstX()) {
     for (int j = mesh->ystart; j <= mesh->yend; j++) {
       for (int k = 0; k < mesh->LocalNz; k++) {
         // Average phi + Pi at the boundary, and set the boundary cell
@@ -583,7 +653,7 @@ void Vorticity::transform_impl(GuardedOptions& state) {
     }
   }
 
-  if (mesh->lastX()) {
+  if (not cell_list and mesh->lastX()) {
     for (int j = mesh->ystart; j <= mesh->yend; j++) {
       for (int k = 0; k < mesh->LocalNz; k++) {
         phi_plus_pi(mesh->xend + 1, j, k) =
@@ -636,7 +706,14 @@ void Vorticity::transform_impl(GuardedOptions& state) {
 
   // Note: The below calculation requires phi derivatives at the Y boundaries
   //       Setting to free boundaries
-  if (phi.hasParallelSlices()) {
+  if (cell_list) {
+    // Free boundaries at the targets, in the parallel slices
+    if (not phi.hasParallelSlices()) {
+      phi.calcParallelSlices();
+    }
+    mesh->getCoordinates()->getYBoundary().iter(
+        [&](auto& pnt) { pnt.next(phi) = 2. * pnt.current(phi) - pnt.prev(phi); });
+  } else if (phi.hasParallelSlices()) {
     Field3D& phi_ydown = phi.ydown();
     Field3D& phi_yup = phi.yup();
     for (RangeIterator r = mesh->iterateBndryLowerY(); !r.isDone(); r++) {
@@ -853,6 +930,21 @@ void Vorticity::finally(const Options& state) {
     const BoutReal A = get<BoutReal>(species["AA"]);
 
     // Note: Using NV rather than N*V so that the cell boundary flux is correct
+    if (cell_list) {
+      // Neighbours along the field and the values at the targets come with
+      // the parallel slices of the momentum
+      if (not NV.hasParallelSlices()) {
+        throw BoutException("vorticity on a list of cells: the momentum of {} has no "
+                            "parallel slices (is there a sheath boundary component?)",
+                            kv.first);
+      }
+      Field3D jpar = (Z / A) * NV;
+      jpar.calcParallelSlices();
+      mesh->getCoordinates()->getYBoundary().iter(
+          [&](auto& pnt) { pnt.next(jpar) = (Z / A) * pnt.next(NV); });
+      ddt(Vort) += Div_par(jpar);
+      continue;
+    }
     const Field3D jpar = (Z / A) * NV;
     ddt(Vort) += Div_par(jpar);
 

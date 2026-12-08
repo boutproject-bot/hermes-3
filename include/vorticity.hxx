@@ -125,6 +125,8 @@ private:
   bool phi_core_averagey;            ///< Average phi core boundary in Y?
 
   bool split_n0;                        // Split phi into n=0 and n!=0 components
+  bool cell_list;        ///< Mesh is a list of cells of any shape (shiftedmap)
+  Field3D list_boundary; ///< 1 in the cells stored for the core boundary of a list
   std::unique_ptr<LaplaceXY> laplacexy; // Laplacian solver in X-Y (n=0)
 
   Coordinates::FieldMetric Bsq;       // SQ(coord->Bxy())

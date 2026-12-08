@@ -1,0 +1,66 @@
+# The vorticity equation on a list of cells of any shape (shiftedmap
+# parallel transform): potential solve, E x B advection of the vorticity and
+# the divergence of the diamagnetic current. The grid is written by runtest.
+nout = 1
+timestep = 1e-3
+
+MXG = 0
+MYG = 2
+
+[mesh]
+file = "faces_map.nc"
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = shiftedmap
+
+[input:grid_variables]
+n_a = field3d
+n_p = field3d
+p_a = field3d
+p_p = field3d
+v_a = field3d
+v_p = field3d
+
+[solver]
+type = pvode
+rtol = 1e-10
+atol = 1e-12
+
+[hermes]
+components = e, vorticity
+Nnorm = 1e19  # Reference density [m^-3]
+Bnorm = 2     # Reference magnetic field [T]
+Tnorm = 50    # Reference temperature [eV]
+
+[vorticity]
+average_atomic_mass = 2
+diamagnetic = true
+diamagnetic_polarisation = false
+bndry_flux = false
+vort_dissipation = false
+phi_dissipation = false
+phi_sheath_dissipation = false
+damp_core_vorticity = false
+phi_boundary_relax = false
+diagnose = true
+
+[Vort]
+function = gridvar:v_a * sin(z + gridvar:v_p) + 0.3 * gridvar:v_a
+bndry_all = neumann
+
+[e]
+type = evolve_density, evolve_pressure
+AA = 1 / 1836
+charge = -1
+bndry_flux = false
+thermal_conduction = false
+diagnose = true
+
+[Ne]
+function = 1 + gridvar:n_a * cos(z + gridvar:n_p)
+bndry_all = neumann
+
+[Pe]
+function = 1 + gridvar:p_a * cos(2 * z + gridvar:p_p) + 0.2 * gridvar:p_a * sin(z)
+bndry_all = neumann

@@ -1,0 +1,116 @@
+# Basic turbulence on GOAT's wall-conforming mesh of TCV-X21 as a list of
+# cells (shiftedmap): vorticity with E x B advection, the curvature drive and
+# the parallel current; sheath, collisions, conduction. No neutrals, no
+# anomalous transport. Starts from the transport steady state on the same cells.
+power_core = 160e3
+core_layer_volume = 0.0635
+core_particles = 9.7985e20
+
+nout = 200
+timestep = 500    # 5 microseconds; 200 outputs = 1 ms
+
+MXG = 0
+MYG = 2
+MZ = 81
+zperiod = 5
+
+[mesh]
+file = "tcvx21_goat_map_v6_turb.grd.nc"
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = shiftedmap
+
+[input:grid_variables]
+core_layer = field3d
+N_init = field3d
+Pi_init = field3d
+Pe_init = field3d
+NV_init = field3d
+
+[solver]
+type = pvode
+mxstep = 100000
+max_order = 3
+rtol = 1e-4
+atol = 1e-7
+
+[hermes]
+components = (e, d+, sound_speed, vorticity, sheath_boundary_fci, braginskii_collisions,
+              braginskii_friction, braginskii_heat_exchange, braginskii_conduction)
+Nnorm = 1e19
+Bnorm = 1
+Tnorm = 50
+
+[vorticity]
+diamagnetic = true
+diamagnetic_polarisation = false
+average_atomic_mass = 2
+exb_advection_simplified = true
+poloidal_flows = false
+bndry_flux = false
+split_n0 = false
+vort_dissipation = false
+phi_dissipation = false
+phi_sheath_dissipation = false
+damp_core_vorticity = false
+phi_boundary_relax = false
+diagnose = true
+
+[sheath_boundary_fci]
+bohm_smoothing = 0
+density_boundary_mode = 0
+temperature_boundary_mode = 0
+pressure_boundary_mode = 0
+gamma_i = 2.5
+gamma_e = 4.5
+
+[e]
+type = evolve_density, evolve_pressure, evolve_momentum
+kappa_timescale_limit = 1e-8   # s: the explicit solver stalls on parallel conduction at 200 eV without it
+fci_reconstruct = true
+AA = 1/1836
+charge = -1
+thermal_conduction = true
+diagnose = true
+
+[Ne]
+function = gridvar:N_init * (1 + 1e-3 * mixmode(z))
+bndry_all = neumann
+source = core_particles / core_layer_volume * gridvar:core_layer
+
+[Pe]
+function = gridvar:Pe_init
+bndry_all = neumann
+source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer
+
+[NVe]
+function = gridvar:NV_init / (2 * 1836)
+bndry_all = neumann
+
+[d+]
+type = quasineutral, evolve_pressure, evolve_momentum
+kappa_timescale_limit = 1e-8
+fci_reconstruct = true
+AA = 2
+charge = 1
+thermal_conduction = true
+diagnose = true
+
+[Pd+]
+function = gridvar:Pi_init
+bndry_all = neumann
+source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer
+
+[NVd+]
+function = gridvar:NV_init
+bndry_all = neumann
+
+[Vort]
+function = 0
+bndry_all = neumann
+
+[braginskii_collisions]
+electron_neutral = false
+ion_neutral = false
+neutral_neutral = false
