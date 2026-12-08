@@ -14,7 +14,7 @@ def limit_free(fm, fc, ratio=0.1):
     """sheath_boundary_fci limitFree, mode 1: exponential extrapolation for
     fm >= ratio * fc, Neumann for fm <= 0 or fc <= 0, linear in fm between"""
     with np.errstate(divide="ignore", invalid="ignore"):
-        ramp = fc + (fc / ratio - fc) * fm / (ratio * fc)
+        ramp = fc + (fc / ratio - fc) * (fm / (ratio * fc))
         return np.where(
             (fc <= 0) | (fm <= 0), fc, np.where(fm >= ratio * fc, fc**2 / fm, ramp)
         )

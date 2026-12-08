@@ -112,3 +112,33 @@ TEST(SheathBoundaryFciLimitFree, LinearMode) {
   EXPECT_EQ(limitFree(0.5, 1.0, 2), 1.5);
   EXPECT_THROW(limitFree(1.0, 1.0, 3), BoutException);
 }
+
+TEST(SheathBoundaryFciLimitFree, LinearModeSmallUpstream) {
+  // Below 1e-10 the guard value is the current value (Neumann)
+  EXPECT_EQ(limitFree(1e-11, 1.0, 2), 1.0);
+  EXPECT_EQ(limitFree(0.0, 2.5, 2), 2.5);
+  EXPECT_EQ(limitFree(-1.0, 0.3, 2), 0.3);
+}
+
+TEST(SheathBoundaryFciLimitFree, ExponentialForTinyUpstreamAboveLimit) {
+  // fm < 1e-10 but fm >= limit_free_min_ratio * fc: fc^2 / fm, not fc
+  const BoutReal fc = 1e-11;
+  const BoutReal fm = 5e-11;
+  ASSERT_LT(fm, 1e-10);
+  ASSERT_GE(fm, limit_free_min_ratio * fc);
+  for (const int mode : {0, 1}) {
+    if (mode == 0 && fm < fc) {
+      continue;
+    }
+    EXPECT_EQ(limitFree(fm, fc, mode), SQ(fc) / fm);
+  }
+  EXPECT_DOUBLE_EQ(limitFree(fm, fc, 1), 2e-12);
+}
+
+#if CHECKLEVEL >= 2
+TEST(SheathBoundaryFciLimitFree, NonFiniteThrows) {
+  const BoutReal nan = std::nan("");
+  EXPECT_THROW(limitFree(nan, 1.0, 1), BoutException);
+  EXPECT_THROW(limitFree(1.0, nan, 1), BoutException);
+}
+#endif
