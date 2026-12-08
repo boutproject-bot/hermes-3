@@ -19,9 +19,11 @@ identical data (only the random grid_id attribute differs).
 """
 
 import argparse
+import functools
 import importlib.util
 import inspect
 import os
+import sys
 import uuid
 from pathlib import Path
 from unittest import mock
@@ -31,11 +33,15 @@ import numpy as np
 import zoidberg.unstructured as zu
 from zoidberg.field import Slab
 from zoidberg.unstructured import (
+    UnstructuredGrid,
     UnstructuredPoloidalGrid,
+    build_grid_data,
     gmsh_planes,
     make_test_grid,
     make_unstructured_grid,
+    write_unstructured,
 )
+from zoidberg.unstructured_parallel import trace_maps
 
 
 class ThisField(Slab):
@@ -174,6 +180,158 @@ def annulus_poloidal(mesh_size):
     )
     (plane,) = gmsh_planes([outer], [inner], mesh_size=mesh_size)
     return plane
+
+
+# Closed Dommaschk grids (no Dirichlet walls, no parallel boundaries) -------
+
+# Field and domain of examples/stellarator-3D (one field period, y-periodic)
+DOMMASCHK_SYMMETRY = 5
+DOMMASCHK_A1 = 2.0 + 0.08  # inner flux surface at the outboard midplane [m]
+DOMMASCHK_A2 = 2.0 + 0.1  # outer flux surface [m]
+# Tolerance of the end-point test of the field-line maps (see
+# ``zoidberg.unstructured.build_grid_data``): the traced end points of nodes
+# on the curved boundary lie on the true flux surface, a sagitta (about
+# 0.03 mesh sizes) outside the straight-edged mesh, and would otherwise be
+# parallel boundary hits. Half a triangle of tolerance is ample; the largest
+# distance outside the mesh is checked against DOMMASCHK_MAX_OUTSIDE.
+DOMMASCHK_DOMAIN_TOL = 0.05
+DOMMASCHK_MAX_OUTSIDE = 0.1  # largest end point distance outside, mesh sizes
+
+
+def _dommaschk_example():
+    """The field and flux-surface helpers of the stellarator example"""
+    example = Path(__file__).resolve().parents[2] / "examples" / "stellarator-3D"
+    if str(example) not in sys.path:
+        sys.path.insert(0, str(example))
+    import dommaschk_label as dl
+
+    return dl
+
+
+@functools.lru_cache(maxsize=None)
+def _dommaschk_surfaces(ny):
+    """Traced flux surface lines (inner, outer) of ``ny`` planes: the Poincare
+    trace is the slow part of the grid, and shared by grids of equal ny"""
+    dl = _dommaschk_example()
+    field = dl.field()
+    ycoords = np.linspace(0.0, dl.YPERIOD, ny, endpoint=False)
+    return tuple(
+        dl.flux_surface_lines(field, ycoords, a)
+        for a in (DOMMASCHK_A1, DOMMASCHK_A2)
+    )
+
+
+def _distance_outside(plane, points):
+    """Distance of ``points`` (outside the mesh) from the boundary edges of
+    the triangulated ``plane``"""
+    tri = plane.triangles
+    edges = np.sort(
+        np.concatenate((tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]])), axis=1
+    )
+    uniq, counts = np.unique(edges, axis=0, return_counts=True)
+    bnd = uniq[counts == 1]
+    p, q = plane.points[bnd[:, 0]], plane.points[bnd[:, 1]]
+    d = q - p
+    t = np.einsum("ijk,jk->ij", points[:, None, :] - p[None], d) / np.sum(
+        d * d, axis=1
+    )
+    t = np.clip(t, 0.0, 1.0)
+    closest = p[None] + t[..., None] * d[None]
+    return np.min(np.linalg.norm(points[:, None, :] - closest, axis=2), axis=1)
+
+
+def dommaschk_grid(filename, mesh_size, ny):
+    """Closed Dommaschk grid for the conservation tests: the region between two
+    traced flux surfaces, one field period of ``ny`` planes, triangles of size
+    ``mesh_size`` with the unknowns at the dual-cell centroids (K2 conduction),
+    all nodes evolving (``dirichlet_walls=False``: the boundary is zero-flux
+    for the perpendicular operator) and no field line leaving the domain.
+
+    The traced end points of boundary nodes lie a sagitta outside the
+    straight-edged mesh. With the default domain tolerance they would be
+    parallel boundary hits (about half of the boundary nodes: the control
+    count stored as ``default_tol_hits``); the larger tolerance of
+    DOMMASCHK_DOMAIN_TOL makes them interior points whose stencils
+    extrapolate slightly. The grid records the number of hits with the
+    default tolerance (``default_tol_hits``), the largest distance of an end
+    point outside the mesh in mesh sizes (``max_outside_mesh_sizes``) and
+    ``mesh_size``, so that the tests can show that the closedness check can
+    fail. ``filename`` None: only the (empty) probe of ``write``.
+    """
+    if filename is None:
+        # No Dirichlet walls: wall_placement 0. Skip the meshing and tracing
+        # that the probe of wall_placement does not need
+        raise _Probe(0)
+    import zoidberg
+
+    dl = _dommaschk_example()
+    field = dl.field()
+    ycoords = np.linspace(0.0, dl.YPERIOD, ny, endpoint=False)
+    lines = _dommaschk_surfaces(ny)
+    inner = dl.flux_surface_curves(field, ycoords, DOMMASCHK_A1, 400, lines[0])
+    outer = dl.flux_surface_curves(field, ycoords, DOMMASCHK_A2, 400, lines[1])
+    planes = gmsh_planes(
+        outer,
+        inner,
+        mesh_size=mesh_size,
+        centroid_dofs=True,
+        dirichlet_walls=False,
+        progress=False,
+    )
+    grid = UnstructuredGrid(planes, ycoords, dl.YPERIOD, dirichlet_walls=False)
+
+    # Control: field lines of the same planes with the default tolerance
+    maps = trace_maps(grid, field, progress=False)
+    default_hits = 0
+    outside = 0.0
+    for name, sign in (("forward", +1), ("backward", -1)):
+        hit = maps[f"{name}_hit"] != 0
+        default_hits += int(hit.sum())
+        for j in range(ny):
+            if hit[j].any():
+                end = np.column_stack(
+                    (maps[f"{name}_R"][j][hit[j]], maps[f"{name}_Z"][j][hit[j]])
+                )
+                d = _distance_outside(planes[(j + sign) % ny], end)
+                outside = max(outside, float(d.max()))
+    if default_hits == 0:
+        raise RuntimeError(
+            "no wall hits with the default domain tolerance: the grid does not "
+            "test that the tolerance closes the domain"
+        )
+    if outside > DOMMASCHK_MAX_OUTSIDE * mesh_size:
+        raise RuntimeError(
+            f"field-line end points up to {outside / mesh_size:.3f} mesh sizes "
+            f"outside the mesh (limit {DOMMASCHK_MAX_OUTSIDE}): not a sagitta"
+        )
+
+    data, stats = build_grid_data(
+        grid,
+        field,
+        dagp_extra=4,
+        processes=2,
+        map_walls=True,
+        near_wall_hits=False,
+        perp_walls=True,
+        domain_tol=DOMMASCHK_DOMAIN_TOL,
+        progress=False,
+    )
+    # Closed: no parallel boundary hit, cell or leg
+    for name in ("forward", "backward"):
+        xt = np.asarray(data[f"{name}_xt_prime"])[1:-1, :, 0]
+        n_hits = int(np.sum((xt < 0) | (xt >= grid.nx)))
+        if n_hits:
+            raise RuntimeError(f"{n_hits} {name} wall hits: the grid is not closed")
+    data["flux_label"] = grid.to3d(
+        [dl.FluxLabel(lines=lines)(p.dof[:, 0], p.dof[:, 1], j)
+         for j, p in enumerate(planes)]
+    )
+    write_unstructured(filename, grid, data)
+    with netCDF4.Dataset(filename, "a") as f:
+        f.mesh_size = float(mesh_size)
+        f.default_tol_hits = int(default_hits)
+        f.max_outside_mesh_sizes = float(outside / mesh_size)
+        f.domain_tol = float(DOMMASCHK_DOMAIN_TOL)
 
 
 def file_wall_layout(filename):
@@ -352,6 +510,24 @@ def main():
                     Ly=2.0 * np.pi,
                     dirichlet_walls=True,
                 ),
+            )
+
+    folder = here / "US_dommaschk"
+    if importlib.util.find_spec("gmsh") is None:
+        print("gmsh not found: skipping", folder.name)
+    else:
+        folder.mkdir(exist_ok=True)
+        # Closed Dommaschk grids of the conservation tests: mesh size [mm]
+        # and planes per field period (8 mm: 69 s, ny 16 twice as long)
+        for label, mesh_size, ny in (
+            ("8mm", 8e-3, 8),
+            ("8mm", 8e-3, 16),
+            ("5.66mm", 5.66e-3, 8),
+        ):
+            write(
+                folder / f"US_dommaschk_{label}_ny{ny}.fci.grid.nc",
+                args.force,
+                lambda fn, h=mesh_size, ny=ny: dommaschk_grid(fn, h, ny),
             )
 
     print("Finished creating unstructured grids")
