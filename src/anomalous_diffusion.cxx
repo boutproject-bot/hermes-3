@@ -139,38 +139,28 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
     // which would read the flows, refuses unstructured meshes
     std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
+    std::vector<std::string> targets; // State source of each term
+    auto term = [&](const std::string& target, Field3D a, const Field3D& f) {
+      terms.push_back({std::move(a), &f});
+      targets.push_back(target);
+    };
     if (include_D) {
       auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_D, &N});
-      terms.push_back({AA * V * anomalous_D, &N});
-      terms.push_back({(3. / 2) * T * anomalous_D, &N});
+      term("density_source", anomalous_D, N);
+      term("momentum_source", AA * V * anomalous_D, N);
+      term("energy_source", (3. / 2) * T * anomalous_D, N);
     }
     if (include_chi) {
-      terms.push_back({anomalous_chi * N, &T});
+      term("energy_source", anomalous_chi * N, T);
     }
     if (include_nu) {
       auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_nu * AA * N, &V});
+      term("momentum_source", anomalous_nu * AA * N, V);
     }
     const std::vector<Field3D> sources =
         dagp_us_op->apply(terms, nullptr, nullptr, false);
-
-    // Add to the state in the same order as below
-    std::size_t i = 0;
-    auto add_term = [&](const std::string& source) {
-      add(species[source], sources[i]);
-      ++i;
-    };
-    if (include_D) {
-      add_term("density_source");
-      add_term("momentum_source");
-      add_term("energy_source");
-    }
-    if (include_chi) {
-      add_term("energy_source");
-    }
-    if (include_nu) {
-      add_term("momentum_source");
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+      add(species[targets[i]], sources[i]);
     }
     return;
   }
