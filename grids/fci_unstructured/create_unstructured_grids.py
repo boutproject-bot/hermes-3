@@ -11,11 +11,12 @@ variable ``wall_node``.
     python create_unstructured_grids.py              # Hermes-3 test grids
     python create_unstructured_grids.py --benchmark  # and the benchmark grids
 
-Existing files are kept unless ``-f`` is given or they have another
-``wall_placement`` (absent: 0) than the script would write now (the Dirichlet
-walls are spread along x, ``wall_placement = 1``, unless the grid has no
-walls: 0). Restarts of a grid are refused on a grid with another
-``wall_placement``. Every grid uses a fixed seed, so regenerating gives
+Existing files are kept unless ``-f`` is given, they were written for
+another grid-format version ``unstructured_version`` (absent: 1) than the
+installed zoidberg writes, or they have another ``wall_placement`` (absent:
+0) than the script would write now (the Dirichlet walls are spread along x,
+``wall_placement = 1``, unless the grid has no walls: 0). Restarts of a grid
+are refused on a grid with another ``wall_placement``. Every grid uses a fixed seed, so regenerating gives
 identical data (only the random grid_id attribute differs).
 """
 
@@ -301,6 +302,19 @@ def dommaschk_grid(filename, mesh_size, ny):
         f.domain_tol = float(DOMMASCHK_DOMAIN_TOL)
 
 
+# Grid-format version that the installed zoidberg writes (files and
+# zoidberg versions without it: 1)
+UNSTRUCTURED_VERSION = getattr(zu, "UNSTRUCTURED_VERSION", 1)
+
+
+def file_version(filename):
+    """unstructured_version of an existing grid file (absent: 1)"""
+    with netCDF4.Dataset(filename) as f:
+        if "unstructured_version" not in f.variables:
+            return 1
+        return int(f["unstructured_version"][...])
+
+
 def file_wall_placement(filename):
     """wall_placement of an existing grid file (absent: 0)"""
     with netCDF4.Dataset(filename) as f:
@@ -346,7 +360,14 @@ def write(filename, force, build, attrs=None):
     ``attrs``: global attributes that ``build`` writes; a file with other
     values (or without them) is regenerated"""
     if filename.exists() and not force:
-        if file_wall_placement(filename) != expected_wall_placement(build):
+        version = file_version(filename)
+        if version != UNSTRUCTURED_VERSION:
+            print(
+                filename,
+                f"exists with unstructured_version = {version} (zoidberg writes "
+                f"{UNSTRUCTURED_VERSION}): regenerating",
+            )
+        elif file_wall_placement(filename) != expected_wall_placement(build):
             print(filename, "exists with another wall_placement: regenerating")
         elif attrs and file_attrs_differ(filename, attrs):
             print(filename, "exists with other", file_attrs_differ(filename, attrs))
