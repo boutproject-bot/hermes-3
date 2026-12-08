@@ -61,6 +61,12 @@ NeutralBoundary::NeutralBoundary(std::string name, Options& alloptions,
           .doc("Fraction of neutrals that are undergoing fast reflection at the pfr")
           .withDefault<BoutReal>(0.8);
 
+  thermal_refl_temperature =
+      options["thermal_refl_temperature"]
+          .doc("Temperature of thermally reflected (Franck-Condon) neutrals [eV]")
+          .withDefault<BoutReal>(3.0)
+      / Tnorm;
+
   substitutePermissions("name", {name});
   substitutePermissions("outputs", {"density", "temperature", "pressure"});
   substitutePermissions("conditional_outputs", {"velocity", "momentum"});
