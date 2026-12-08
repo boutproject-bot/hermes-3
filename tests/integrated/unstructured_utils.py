@@ -67,6 +67,7 @@ def cell_volume(gridfile):
     with netCDF4.Dataset(gridfile) as grid:
         return np.asarray(grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
 
+
 XU, ZU = sp.symbols("xu zu")
 
 
