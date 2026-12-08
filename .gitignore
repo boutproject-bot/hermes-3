@@ -76,6 +76,7 @@ tests/integrated/conservation-closed-fci-unstructured/petscoperator/
 tests/integrated/conservation-closed-fci-unstructured/original/
 tests/integrated/conservation-closed-advection-fci-unstructured/h*_ny*_*/
 tests/integrated/conservation-closed-advection-fci-unstructured/original/
+tests/integrated/conservation-closed-advection-fci-unstructured/zero_flow/
 tests/integrated/conservation-closed-advection-fci-unstructured/conservation_advection_baseline.json
 
 # Generated at run time by tests/integrated/insulating-walls-fci-unstructured/runtest

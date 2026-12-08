@@ -30,8 +30,10 @@
 #   kinetic advection:   V (ddt(NV) - SNV) + V Grad_par(P) - V^2 (ddt(N) - SN)/2
 # where V Grad_par(P) is the work exchange: it appears with opposite sign in
 # the kinetic equation (momentum equation) and the thermal equation and cancels
-# pointwise (p_div_v = false). It is in neither advective part, and what is
-# left of the thermal part must be small against it (asserted).
+# pointwise (p_div_v = false). It is in neither advective part. That both
+# equations use the same field is asserted directly: a run with the same N and
+# P and zero flow has ddt(NV) = -Grad_par(P) alone, which must equal
+# E_VgradP / V of the main run (to 1e-12).
 #
 # Baseline of this implementation (Hermes-3 with the Lax flux dissipation of
 # Div_par_mod and Div_par_fvv, without the viscous heating that would return
@@ -91,8 +93,7 @@ SUM_TOL = 1e-12  # round-off of the non-advective terms
 INTEGRATED_TOL = 1e-12  # their time integrals relative to the content
 CLOSURE_E = 0.01  # budget closure of the energy (measured at most 0.15 %)
 CLOSURE_N = 0.02  # and of the particles (at most 0.54 %)
-PARTS_TOL = 1e-12  # the parts add up to the total rate
-WORK_CANCELLATION = 0.04  # |thermal advection| / |work exchange|, measured 0.013
+WORK_TOL = 1e-12  # momentum and pressure equations use the same gradient
 MAX_OUTSIDE = 0.1
 DOMAIN_TOL = 0.05  # end-point tolerance the grids were made with
 MIN_FLOOR = 0.1
@@ -197,26 +198,17 @@ def summarize(name, grid):
         abs(run.cumulative(terms["total_N"][0])[-1] - (c["N"][-1] - N0))
         / abs(c["N"][-1] - N0)
     )
-    # The parts add up to the total rate at every output
+    # Sanity (an identity of the expressions, not an assertion): the parts add
+    # up to the total rate at every output
     parts = sum(
         terms[k][0]
-        for k in (
-            "conduction",
-            "perp_thermal",
-            "perp_kinetic",
-            "adv_thermal",
-            "adv_kinetic",
-        )
+        for k in ("conduction", "perp_thermal", "perp_kinetic", "adv_thermal", "adv_kinetic")
     )
     out["parts_residual"] = float(
         np.max(np.abs(parts - terms["total"][0])) / np.max(terms["total"][1])
     )
     # Round-off of the non-advective terms
     out["roundoff"] = instantaneous_sums(run)
-    # The thermal advection without the work term is small against the work
-    out["work_cancellation"] = float(
-        np.max(np.abs(terms["adv_thermal"][0][1:])) / np.max(terms["work"][1][1:])
-    )
     return out
 
 
@@ -256,9 +248,38 @@ TERM_KEYS = (
     "perp_kinetic",
 )
 
-def evaluate(results, verbose=True):
+def work_gradient_mismatch(main_name, zero_name, grid, sign=-1.0):
+    """The work exchange cancels exactly if the momentum and the pressure
+    equation use the same V Grad_par(P). Run ``zero_name`` has the same N and P
+    and zero flow, where the right-hand side of the momentum equation is
+    -Grad_par(P) alone (the advection fluxes, the Lax terms and the
+    perpendicular momentum diffusion vanish at V = 0). The main run has the work
+    exchange E_VgradP = V Grad_par(P) of the pressure equation. Returns the
+    largest |Grad_par(P) of both| over the cells with |V| above 10 % of its
+    maximum, relative to the largest gradient. ``sign`` -1: the momentum
+    equation has the force -Grad_par(P) (+1: control with the wrong sign)."""
+    main, zero = Run(main_name, grid, AA), Run(zero_name, grid, AA)
+    assert np.all(zero.get("NVh+")[0] == 0.0)
+    V = main.get("NVh+")[0] / (AA * main.get("Nh+")[0])
+    grad_pressure = main.get("Eh+_VgradP")[0] / V
+    grad_momentum = sign * zero.get("ddt(NVh+)")[0]
+    use = np.abs(V) > 0.1 * np.abs(V).max()
+    return float(
+        np.max(np.abs(grad_pressure - grad_momentum)[use])
+        / np.max(np.abs(grad_pressure[use]))
+    )
+
+
+def evaluate(results, work_mismatch, verbose=True):
     """All assertions on the measured numbers; returns the failures"""
     bad = []
+    check(
+        work_mismatch <= WORK_TOL,
+        f"work exchange: the momentum and pressure equations use the same "
+        f"Grad_par(P) ({work_mismatch:.1e})",
+        bad,
+        verbose,
+    )
 
     def chk(ok, message):
         check(ok, message, bad, verbose)
@@ -273,8 +294,7 @@ def evaluate(results, verbose=True):
         for term in ("conduction", "perp_thermal", "perp_N"):
             value = abs(r["integral"][term])
             chk(value <= INTEGRATED_TOL, f"{name}: integrated {term} ({value:.1e})")
-        # The decomposition is complete and closes the budget
-        chk(r["parts_residual"] <= PARTS_TOL, f"{name}: parts add up")
+        # The decomposition closes the budget
         chk(
             r["closure_E"] <= CLOSURE_E,
             f"{name}: energy budget closes ({100 * r['closure_E']:.2f} %)",
@@ -282,12 +302,6 @@ def evaluate(results, verbose=True):
         chk(
             r["closure_N"] <= CLOSURE_N,
             f"{name}: particle budget closes ({100 * r['closure_N']:.2f} %)",
-        )
-        # Work exchange: removed from the thermal part, which then only has
-        # the small advective defect
-        chk(
-            r["work_cancellation"] <= WORK_CANCELLATION,
-            f"{name}: work exchange cancels ({r['work_cancellation']:.1e})",
         )
         # Terms act, no floors
         moved = 1e-2 if kind == "full" else 1e-3
@@ -365,6 +379,18 @@ for key, (label, h, ny) in GRIDS.items():
         name = f"{key}_{kind}"
         run_hermes(name, grid.filename, INPUT, options)
         results[name] = summarize(name, grid)
+    if key == "h8_ny8":
+        # Same N and P, zero flow, for the momentum side of the work exchange
+        run_hermes("zero_flow", grid.filename, INPUT, "NVh+:function=0 nout=1 timestep=1")
+        work_mismatch = work_gradient_mismatch(f"{key}_full", "zero_flow", grid)
+        work_mismatch_wrong = work_gradient_mismatch(
+            f"{key}_full", "zero_flow", grid, +1.0
+        )
+        print(
+            f"work exchange: Grad_par(P) of the momentum and the pressure "
+            f"equation differ by {work_mismatch:.1e} (sign control: "
+            f"{work_mismatch_wrong:.1e})"
+        )
 
 table(results)
 baseline = Path("conservation_advection_baseline.json")
@@ -373,7 +399,7 @@ baseline.write_text(
 )
 print("Baseline written to", baseline)
 
-failures += evaluate(results)
+failures += evaluate(results, work_mismatch)
 
 # ------------------------------------------------- negative controls
 # Each must violate the assertions it controls
@@ -381,7 +407,7 @@ print()
 grid = Grid(grid_file("8mm", 8))
 run_hermes("original", grid.filename, INPUT, "conduction_method=original nout=5 timestep=50")
 original = summarize("original", grid)
-bad = evaluate({**results, "h8_ny8_short": original}, verbose=False)
+bad = evaluate({**results, "h8_ny8_short": original}, work_mismatch, verbose=False)
 print(
     "conduction_method = original: instantaneous conduction sum "
     f"{original['roundoff']['conduction']:.1e}, integrated conduction "
@@ -397,7 +423,7 @@ check(
 def perturbed(name, change, expect):
     r = copy.deepcopy(results)
     change(r[name])
-    bad = evaluate(r, verbose=False)
+    bad = evaluate(r, work_mismatch, verbose=False)
     check(
         any(expect in m for m in bad),
         f"negative control: {expect!r} fails when perturbed ({name})",
@@ -425,13 +451,15 @@ perturbed(
     "h8_ny8_full: instantaneous sum of perp_N",
 )
 perturbed(
-    "h8_ny8_full", lambda r: r.update(work_cancellation=0.5), "h8_ny8_full: work exchange"
-)
-perturbed(
     "h5.66_ny8_full", lambda r: r.update(dN=results["h8_ny8_full"]["dN"] * 2), "decreases with h"
 )
 perturbed(
     "h8_ny16_short", lambda r: r.update(dE=results["h8_ny8_short"]["dE"]), "decreases with dy"
+)
+
+check(
+    work_mismatch_wrong > 1e-3 and evaluate(results, work_mismatch_wrong, verbose=False),
+    "negative control: the wrong sign of the momentum force violates the work check",
 )
 
 if failures:
