@@ -19,14 +19,9 @@ from numpy import abs
 this_dir = Path(__file__).resolve().parent
 sys.path.append(str(this_dir.parent))
 from fci_balance_utils import check_case
-from unstructured_utils import evolving_nodes, make_unstructured_input
+from unstructured_utils import evolving_nodes, setup
 
-make_unstructured_input(
-    "1D-golden-answer-fci",
-    xu="gridvar:R - 1.5",
-    zu="6.28318530717959*(gridvar:Z + 0.5)",
-    here=this_dir,
-)
+setup("1D-golden-answer-fci")
 
 gridfile = (
     "../../../grids/fci_unstructured/US_slab_with_BC/US_slab_with_BC_256.fci.grid.nc"

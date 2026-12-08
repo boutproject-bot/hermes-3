@@ -19,14 +19,9 @@ from boututils.run_wrapper import launch_safe, shell
 
 this_dir = Path(__file__).resolve().parent
 sys.path.append(str(this_dir.parent))
-from unstructured_utils import make_unstructured_input
+from unstructured_utils import setup
 
-make_unstructured_input(
-    "2D-density-anomalous-fci",
-    xu="gridvar:R - 1.5",
-    zu="6.28318530717959*(gridvar:Z + 0.5)",
-    here=this_dir,
-)
+setup("2D-density-anomalous-fci")
 structured = this_dir / "structured"
 structured.mkdir(exist_ok=True)
 shutil.copy(

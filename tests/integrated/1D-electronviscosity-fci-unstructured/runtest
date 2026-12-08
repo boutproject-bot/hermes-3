@@ -13,18 +13,10 @@ from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 from numpy import abs, array, log, max, mean, sqrt
 
-this_dir = Path(__file__).resolve().parent
-sys.path.append(str(this_dir.parent))
-from unstructured_utils import evolving_nodes, make_unstructured_input
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from unstructured_utils import evolving_nodes, setup
 
-# BOUT++ index coordinates x, z of the structured grid (R in [1.5, 2.5],
-# Z periodic with period 1) in terms of the unstructured grid geometry
-make_unstructured_input(
-    "1D-electronviscosity-fci",
-    xu="gridvar:R - 1.5",
-    zu="6.28318530717959*(gridvar:Z + 0.5)",
-    here=this_dir,
-)
+setup("1D-electronviscosity-fci")
 
 gridpath = "../../../grids/fci_unstructured/US_slab_y/"
 

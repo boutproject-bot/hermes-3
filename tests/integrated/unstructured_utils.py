@@ -22,6 +22,7 @@ slicing off guard cells.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import netCDF4
@@ -96,6 +97,25 @@ def _rewrite(value: str):
         if not np.isclose(a, b, rtol=1e-12, atol=1e-14 * max(1.0, abs(a))):
             raise ValueError(f"Rewriting changed the expression: {value!r} -> {new!r}")
     return new
+
+
+# BOUT++ index coordinates x, z of the structured slab grids (R in [1.5, 2.5],
+# Z periodic with period 1) in terms of the unstructured grid geometry
+SLAB_XU = "gridvar:R - 1.5"
+SLAB_ZU = "6.28318530717959*(gridvar:Z + 0.5)"
+
+
+def setup(structured_test: str, dirichlet_nodes: bool = False):
+    """Write ``data/BOUT.inp`` of the running unstructured runtest from the
+    input of its structured slab counterpart ``../<structured_test>``, see
+    :func:`make_unstructured_input`. Returns the rewritten option names."""
+    return make_unstructured_input(
+        structured_test,
+        xu=SLAB_XU,
+        zu=SLAB_ZU,
+        here=Path(sys.argv[0]).resolve().parent,
+        dirichlet_nodes=dirichlet_nodes,
+    )
 
 
 def make_unstructured_input(
