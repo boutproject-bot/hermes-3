@@ -222,6 +222,12 @@ int Hermes::init(bool restarting) {
         "In Fci, MYG>1 is currently not implemented! Please use nslice=1 in Zoidberg :)");
   }
 
+  // Unstructured grids store the nodes of a plane along x (nz = 1): only the
+  // FCI parallel transform connects the planes
+  if (mesh->isUnstructured() and not mesh->isFci()) {
+    throw BoutException("Unstructured grids need mesh:paralleltransform:type = fci");
+  }
+
   /////////////////////////////////////////////////////////
   // Load metric tensor from the mesh, passing length and B
   // field normalisations

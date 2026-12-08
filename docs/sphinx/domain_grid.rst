@@ -145,9 +145,13 @@ refused when the mesh is loaded.
 
 The processor
 split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
+parallel transform must be FCI (other transforms stop with an error), and the
 parallel interpolation weights come from the grid file:
 
 .. code-block:: ini
+
+   [mesh:paralleltransform]
+   type = fci
 
    [mesh:paralleltransform:xzinterpolation]
    type = precomputed

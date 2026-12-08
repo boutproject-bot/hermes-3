@@ -4,8 +4,9 @@
 # operators, boundary loops, Laplacian inversions or Jacobian colouring
 # must stop with a clear error on unstructured FCI grids instead of giving
 # silently wrong results; so must the users of FV::Div_par_K_Grad_par, which
-# needs the Jacobian J as the cell volume. Also checks that the base input
-# runs, that an expression in the index coordinate x stops (and only warns with
+# needs the Jacobian J as the cell volume, and a parallel transform other
+# than FCI. Also checks that the base input runs, that an expression in the
+# index coordinate x stops (and only warns with
 # input:allow_index_coordinates = true), and that the removed option
 # use_petsc_operator stops with an error that names its replacement.
 
@@ -40,9 +41,18 @@ WALL_NODES = (
     "holds Dirichlet wall nodes, which only 'dirichlet_node(value)' sets correctly"
 )
 
+NOT_FCI = "Unstructured grids need mesh:paralleltransform:type = fci"
+
 # (name, command-line options, expect failure, expected text)
 CASES = [
     ("base input", "", False, None),
+    (
+        "parallel transform not FCI",
+        # xzinterpolation is then unused
+        "mesh:paralleltransform:type=identity input:error_on_unused_options=false",
+        True,
+        NOT_FCI,
+    ),
     ("index coordinate x", "'Nh+:function=1+0.1*x'", True, INDEX_ERROR),
     (
         "index coordinate x, allowed",
