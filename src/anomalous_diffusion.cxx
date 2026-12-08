@@ -63,7 +63,11 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
                  .withDefault<bool>(false);
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
-    dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
+    if (mesh->isUnstructured()) {
+      dagp_us_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
+    } else {
+      dagp_op = FCI::getDagp_fv(mesh, rho_s0);
+    }
   }
 
   substitutePermissions("name", {name});
@@ -148,7 +152,8 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
       auto AA = get<BoutReal>(species["AA"]);
       terms.push_back({anomalous_nu * AA * N, &V});
     }
-    const std::vector<Field3D> sources = dagp_op->apply(terms, nullptr, nullptr, false);
+    const std::vector<Field3D> sources =
+        dagp_us_op->apply(terms, nullptr, nullptr, false);
 
     // Add to the state in the same order as below
     std::size_t i = 0;
