@@ -24,7 +24,7 @@ def guard(what):
 
 
 def guard_j(what):
-    """Message of requireStructuredMeshJ(what)"""
+    """Message of requireStructuredMesh(what, ..., StructuredOnly::jacobian)"""
     return f"{what} {GUARD}: it uses FV::Div_par_K_Grad_par"
 
 

@@ -15,7 +15,7 @@ BinormalSTPM::BinormalSTPM(std::string name, Options& alloptions,
                          readOnly("species:{all_species}:AA"),
                          readWrite("species:{all_species}:{output}"),
                      }) {
-  requireStructuredMeshJ("Component binormal_stpm");
+  requireStructuredMesh("Component binormal_stpm", true, StructuredOnly::jacobian);
 
   auto& options = alloptions[name];
   const Options& units = alloptions["units"];

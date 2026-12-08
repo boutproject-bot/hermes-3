@@ -19,7 +19,7 @@ struct SimpleConduction : public NamedComponent<SimpleConduction> {
       : NamedComponent(name, {readOnly("species:{name}:temperature", Regions::Interior),
                               readOnly("species:{name}:AA"),
                               readWrite("species:{name}:energy_source")}) {
-    requireStructuredMeshJ("Component simple_conduction");
+    requireStructuredMesh("Component simple_conduction", true, StructuredOnly::jacobian);
 
     auto& units = alloptions["units"];
     Tnorm = units["eV"];

@@ -38,7 +38,8 @@ struct NeutralParallelDiffusion : public NamedComponent<NeutralParallelDiffusion
                               readIfSet("species:{neutrals}:{optional_inputs}"),
                               readOnly("species:{neutrals}:{inputs}"),
                               readWrite("species:{neutrals}:{outputs}")}) {
-    requireStructuredMeshJ("Component neutral_parallel_diffusion");
+    requireStructuredMesh("Component neutral_parallel_diffusion", true,
+                          StructuredOnly::jacobian);
 
     auto& options = alloptions[name];
     dneut = options["dneut"]

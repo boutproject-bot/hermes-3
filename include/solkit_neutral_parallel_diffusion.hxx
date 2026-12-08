@@ -25,7 +25,8 @@ struct SOLKITNeutralParallelDiffusion
       : NamedComponent(name, {readOnly("species:{all_species}:{inputs}"),
                               readOnly("species:{neutrals}:AA"),
                               readWrite("species:{neutrals}:density_source")}) {
-    requireStructuredMeshJ("Component solkit_neutral_parallel_diffusion");
+    requireStructuredMesh("Component solkit_neutral_parallel_diffusion", true,
+                          StructuredOnly::jacobian);
 
     auto Tnorm = get<BoutReal>(alloptions["units"]["eV"]);
     auto& options = alloptions[name];
