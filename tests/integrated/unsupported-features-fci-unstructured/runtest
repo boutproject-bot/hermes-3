@@ -19,13 +19,20 @@ GUARD = "is not supported on unstructured FCI grids"
 
 
 def guard(what):
-    """Message of requireStructuredMesh(what): names the guard that fired"""
-    return f"{what} {GUARD}"
+    """Full message of requireStructuredMesh(what) (StructuredOnly::stencils):
+    names the guard that fired and its reason"""
+    return (
+        f"{what} {GUARD}: it needs structured (index-space) stencils, boundary "
+        "loops or a Laplacian inversion"
+    )
 
 
 def guard_j(what):
-    """Message of requireStructuredMesh(what, ..., StructuredOnly::jacobian)"""
-    return f"{what} {GUARD}: it uses FV::Div_par_K_Grad_par"
+    """Full message of requireStructuredMesh(what, ..., StructuredOnly::jacobian)"""
+    return (
+        f"{what} {GUARD}: it uses FV::Div_par_K_Grad_par, which needs the Jacobian "
+        "J as the cell volume (not provided by unstructured grids)"
+    )
 
 
 COLOURING = "Jacobian colouring is not supported on unstructured meshes"
