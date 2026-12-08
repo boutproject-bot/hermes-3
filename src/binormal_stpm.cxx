@@ -15,6 +15,8 @@ BinormalSTPM::BinormalSTPM(std::string name, Options& alloptions,
                          readOnly("species:{all_species}:AA"),
                          readWrite("species:{all_species}:{output}"),
                      }) {
+  requireStructuredMeshJ("Component binormal_stpm");
+
   auto& options = alloptions[name];
   const Options& units = alloptions["units"];
   const BoutReal rho_s0 = units["meters"];

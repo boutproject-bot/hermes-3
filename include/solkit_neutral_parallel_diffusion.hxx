@@ -3,6 +3,7 @@
 #define SOLKIT_NEUTRAL_PARALLEL_DIFFUSION_H
 
 #include "component.hxx"
+#include "hermes_utils.hxx"
 
 /// Add effective diffusion of neutrals in a 1D system
 ///
@@ -24,6 +25,8 @@ struct SOLKITNeutralParallelDiffusion
       : NamedComponent(name, {readOnly("species:{all_species}:{inputs}"),
                               readOnly("species:{neutrals}:AA"),
                               readWrite("species:{neutrals}:density_source")}) {
+    requireStructuredMeshJ("Component solkit_neutral_parallel_diffusion");
+
     auto Tnorm = get<BoutReal>(alloptions["units"]["eV"]);
     auto& options = alloptions[name];
     neutral_temperature = options["neutral_temperature"]

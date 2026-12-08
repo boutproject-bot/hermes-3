@@ -184,7 +184,11 @@ components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
 ``P<species>`` or ``E<species>`` sections);
 ``braginskii_ion_viscosity:perpendicular``; and the recycling options
 ``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
-Jacobian colouring (e.g. ``solver:type = beuler`` with
+The parallel operator ``FV::Div_par_K_Grad_par`` needs the Jacobian ``J`` as
+the cell volume, which unstructured grids do not provide, so its users stop
+with an error too: the species option ``low_n_diffuse`` and the components
+``neutral_parallel_diffusion``, ``solkit_neutral_parallel_diffusion``,
+``simple_conduction`` and ``binormal_stpm``. Jacobian colouring (e.g. ``solver:type = beuler`` with
 ``solver:use_coloring = true``) is not supported either. ExB advection is
 not implemented: if the potential is set (``sheath_boundary_fci`` with
 ``always_set_phi = true``) it gives a warning and the ExB flow is zero.

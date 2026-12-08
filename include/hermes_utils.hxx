@@ -27,6 +27,21 @@ inline void requireStructuredMesh(const std::string& what, bool used = true,
   }
 }
 
+/// Throw if @p used and the mesh is an unstructured FCI grid, for components
+/// and options that use FV::Div_par_K_Grad_par. That operator weights the
+/// parallel fluxes with the Jacobian J as the volume per unit dx dy dz; on
+/// unstructured grids J is not that volume, so the result would be silently
+/// wrong.
+inline void requireStructuredMeshJ(const std::string& what, bool used = true,
+                                   Mesh* mesh = bout::globals::mesh) {
+  if (used and (mesh != nullptr) and mesh->isUnstructured()) {
+    throw BoutException("{} is not supported on unstructured FCI grids: it uses "
+                        "FV::Div_par_K_Grad_par, which needs the Jacobian J as the "
+                        "cell volume (not provided by unstructured grids)",
+                        what);
+  }
+}
+
 inline BoutReal floor(BoutReal value, BoutReal min) { return std::max(value, min); }
 
 /// Apply a smoothly varying "soft" floor to the value

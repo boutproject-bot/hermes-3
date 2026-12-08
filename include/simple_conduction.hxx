@@ -6,6 +6,7 @@
 #include <bout/fv_ops.hxx>
 
 #include "component.hxx"
+#include "hermes_utils.hxx"
 
 /// Simplified models of parallel heat conduction
 ///
@@ -18,6 +19,8 @@ struct SimpleConduction : public NamedComponent<SimpleConduction> {
       : NamedComponent(name, {readOnly("species:{name}:temperature", Regions::Interior),
                               readOnly("species:{name}:AA"),
                               readWrite("species:{name}:energy_source")}) {
+    requireStructuredMeshJ("Component simple_conduction");
+
     auto& units = alloptions["units"];
     Tnorm = units["eV"];
     Nnorm = units["inv_meters_cubed"];

@@ -153,6 +153,9 @@ EvolveDensity::EvolveDensity(std::string name, Options& alloptions, Solver* solv
           .doc("Apply neumann boundary with Z average?")
           .withDefault<bool>(false);
 
+  // low_n_coeff is also used by evolve_pressure, evolve_energy and
+  // evolve_momentum, with the same operator
+  requireStructuredMeshJ("low_n_diffuse", low_n_diffuse);
   requireStructuredMesh("low_n_diffuse_perp", low_n_diffuse_perp);
   requireStructuredMesh("low_p_diffuse_perp", low_p_diffuse_perp);
   requireStructuredMesh("hyper_z", hyper_z > 0.);
