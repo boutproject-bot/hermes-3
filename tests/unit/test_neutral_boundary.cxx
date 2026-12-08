@@ -22,7 +22,12 @@ using namespace bout::globals;
 #include <vector>
 
 // Reuse the "standard" fixture for FakeMesh
-using NeutralBoundaryTest = FakeMeshFixture;
+// The fake mesh with its targets, which the component finds through BOUT++'s
+// y boundary iterator
+class NeutralBoundaryTest : public FakeMeshFixture {
+public:
+  NeutralBoundaryTest() { static_cast<FakeMesh*>(bout::globals::mesh)->createTargets(); }
+};
 
 namespace {
 /// Apply neutral_boundary to a neutral species "d" with uniform
