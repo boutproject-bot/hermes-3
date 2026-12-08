@@ -11,9 +11,9 @@ variable ``wall_node``.
     python create_unstructured_grids.py            # Hermes-3 test grids
 
 Existing files are kept unless ``-f`` is given or they have another
-``wall_layout`` or ``wall_placement`` (absent: 0) than the script would write
-now (the Dirichlet walls are spread along x, ``wall_placement = 1``, unless the
-grid has no walls: 0). Restarts of a grid are refused on a grid with another
+``wall_placement`` (absent: 0) than the script would write now (the Dirichlet
+walls are spread along x, ``wall_placement = 1``, unless the grid has no
+walls: 0). Restarts of a grid are refused on a grid with another
 ``wall_placement``. Every grid uses a fixed seed, so regenerating gives
 identical data (only the random grid_id attribute differs).
 """
@@ -72,10 +72,6 @@ class ThisField(Slab):
 RSHIFT = 2.0
 LX = 1.0
 LZ = 1.0
-
-# Dirichlet wall nodes inside the x range (MXG = 1, grid variable wall_node),
-# the only layout Hermes-3 supports
-WALL_LAYOUT = 1
 
 
 def field():
@@ -334,14 +330,6 @@ def dommaschk_grid(filename, mesh_size, ny):
         f.domain_tol = float(DOMMASCHK_DOMAIN_TOL)
 
 
-def file_wall_layout(filename):
-    """wall_layout of an existing grid file (absent: 0)"""
-    with netCDF4.Dataset(filename) as f:
-        if "wall_layout" not in f.variables:
-            return 0
-        return int(f["wall_layout"][...])
-
-
 def file_wall_placement(filename):
     """wall_placement of an existing grid file (absent: 0)"""
     with netCDF4.Dataset(filename) as f:
@@ -387,9 +375,7 @@ def write(filename, force, build, attrs=None):
     ``attrs``: global attributes that ``build`` writes; a file with other
     values (or without them) is regenerated"""
     if filename.exists() and not force:
-        if file_wall_layout(filename) != WALL_LAYOUT:
-            print(filename, "exists with another wall_layout: regenerating")
-        elif file_wall_placement(filename) != expected_wall_placement(build):
+        if file_wall_placement(filename) != expected_wall_placement(build):
             print(filename, "exists with another wall_placement: regenerating")
         elif attrs and file_attrs_differ(filename, attrs):
             print(filename, "exists with other", file_attrs_differ(filename, attrs))

@@ -1,6 +1,6 @@
 """Grid cache of create_unstructured_grids.py: a cached file is current only if
-its wall_layout and wall_placement (absent = 0) are those the script would
-write now (the expected placement is derived from zoidberg, not hard-coded).
+its wall_placement (absent = 0) is the one the script would write now (the
+expected placement is derived from zoidberg, not hard-coded).
 
     python -m pytest -o cache_dir=<dir> test_grid_cache.py
 """
