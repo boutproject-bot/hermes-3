@@ -42,7 +42,7 @@ private:
 
   std::shared_ptr<FCI::dagp_fv> dagp_op; ///< Perp. diffusion operator for Fci
   /// Perp. diffusion operator for unstructured Fci
-  std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_us_op;
+  std::shared_ptr<FV::Div_a_Grad_perp_FCI_unstructured> dagp_us_op;
 
   /// Inputs
   /// - species

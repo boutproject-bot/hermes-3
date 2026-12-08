@@ -64,7 +64,7 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
     if (mesh->isUnstructured()) {
-      dagp_us_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
+      dagp_us_op = FV::Div_a_Grad_perp_FCI_unstructured::create(mesh, rho_s0);
     } else {
       dagp_op = FCI::getDagp_fv(mesh, rho_s0);
     }
@@ -138,7 +138,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // cell-averaged flux vector (a flux density), which must not be saved as
     // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
     // which would read the flows, refuses unstructured meshes
-    std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
+    std::vector<FV::Div_a_Grad_perp_FCI_unstructured::Term> terms;
     std::vector<std::string> targets; // State source of each term
     auto term = [&](const std::string& target, Field3D a, const Field3D& f) {
       terms.push_back({std::move(a), &f});
