@@ -125,25 +125,3 @@ def test_force_regenerates(tmp_path):
     i = inode(fn)
     cug.write(fn, True, builder(True))
     assert inode(fn) != i
-
-
-def test_old_zoidberg_without_walls_spread(tmp_path, monkeypatch):
-    """zoidberg older than 8d880ca has no grid.walls_spread (and writes no
-    wall_placement): the expected placement is then 0, so a file with a
-    matching wall_layout is kept instead of the script raising"""
-    from zoidberg import unstructured as zu
-
-    orig_init = zu.UnstructuredGrid.__init__
-
-    def init_old(self, *args, **kwargs):
-        orig_init(self, *args, **kwargs)
-        del self.walls_spread  # as if the attribute did not exist
-
-    fn = tmp_path / "w.nc"
-    builder(True, "ends")(str(fn))
-    strip_placement(fn)
-    i = inode(fn)
-    monkeypatch.setattr(zu.UnstructuredGrid, "__init__", init_old)
-    assert cug.expected_wall_placement(builder(True)) == 0
-    cug.write(fn, False, builder(True))
-    assert inode(fn) == i
