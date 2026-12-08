@@ -16,8 +16,11 @@
 # Lax flux of Div_par_mod and Div_par_fvv, and the momentum advection in
 # non-flux form). The test measures the particle and energy drift per term,
 # prints a table, writes it to conservation_advection_baseline.json, and
-# asserts only bounds. It is meant to be run again with a better scheme, and
-# the bounds below to be tightened then.
+# asserts only bounds. baseline_reference.json (committed) holds the numbers,
+# versions, grids and bounds of the scheme that the bounds were set from; the
+# test prints the current numbers against it (no assertion on improvement).
+# It is meant to be run again with a better scheme, and the bounds below to be
+# tightened then.
 #
 # Conserved quantities: N = sum V N and E = sum V (3/2 P + NV^2 / (2 N)) with
 # V = dy * dagp_us_volume (not J dx dy dz). The terms of the energy rate are
@@ -76,6 +79,7 @@ import json
 import sys
 from pathlib import Path
 
+import netCDF4
 import numpy as np
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -262,6 +266,65 @@ def table(results):
     print()
 
 
+SCHEME = (
+    "FCI parallel advection: Div_par_mod and Div_par_fvv with the Lax flux, "
+    "no viscous heating"
+)
+
+
+def finite(x):
+    """JSON-safe copy: NaN and infinity as None, numpy scalars as numbers"""
+    if isinstance(x, dict):
+        return {k: finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [finite(v) for v in x]
+    if isinstance(x, (float, np.floating)):
+        return float(x) if np.isfinite(x) else None
+    if isinstance(x, np.integer):
+        return int(x)
+    return x
+
+
+def revision(logfile, key):
+    """Value after ``key`` in a line of the run log (revision of the code)"""
+    for line in Path(logfile).read_text().splitlines():
+        if line.startswith(key):
+            return line.split(key)[1].strip()
+    return None
+
+
+def compare_with_reference(current, reference_file):
+    """Print the current numbers against the committed reference (the scheme
+    the bounds were set from). Nothing is asserted: a better scheme should
+    show up as ratios below 1 here, and then tighten the bounds."""
+    if not reference_file.exists():
+        print(f"No reference {reference_file}")
+        return
+    ref = json.loads(reference_file.read_text())
+    print(f"Reference: {ref['scheme']}")
+    print(
+        f"  Hermes-3 {ref['hermes3_revision']}, zoidberg {ref['zoidberg_version']}; "
+        f"now: Hermes-3 {current['hermes3_revision']}, zoidberg {current['zoidberg_version']}"
+    )
+    quantities = (
+        ("dN", lambda r: r["dN"]),
+        ("dE", lambda r: r["dE"]),
+        ("adv thermal", lambda r: r["integral"]["adv_thermal"]),
+        ("adv kinetic", lambda r: r["integral"]["adv_kinetic"]),
+    )
+    print(f"  {'run':<18}" + "".join(f"{q:>26}" for q, _ in quantities))
+    print(f"  {'':<18}" + "".join(f"{'now  (now/reference)':>26}" for _ in quantities))
+    for name, r in current["runs"].items():
+        if name not in ref["runs"]:
+            continue
+        cells = []
+        for _, f in quantities:
+            new, old = f(r), f(ref["runs"][name])
+            ratio = new / old if old else float("nan")
+            cells.append(f"{new:>12.2e} ({ratio:>6.2f}) ")
+        print(f"  {name:<18}" + "".join(f"{c:>26}" for c in cells))
+
+
 TERM_KEYS = (
     "adv_N",
     "perp_N",
@@ -429,6 +492,10 @@ for key, (label, h, ny, kinds) in GRIDS.items():
     meta[key] = {
         "mesh_size_mm": h,
         "planes": ny,
+        "nodes_per_plane": int(grid.evolving.sum() // ny),
+        "grid_id": str(netCDF4.Dataset(grid.filename).getncattr("grid_id")),
+        "software_version": str(netCDF4.Dataset(grid.filename).getncattr("software_version")),
+        "domain_tol": float(grid.attrs["domain_tol"]),
         "default_tol_hits": int(grid.attrs["default_tol_hits"]),
         "max_outside_mesh_sizes": float(grid.attrs["max_outside_mesh_sizes"]),
     }
@@ -450,11 +517,35 @@ for key, (label, h, ny, kinds) in GRIDS.items():
         )
 
 table(results)
+current = {
+    "scheme": SCHEME,
+    "hermes3_revision": revision("h8_ny8_full/run.log", "Git Version of Hermes:"),
+    "bout_revision": revision("h8_ny8_full/run.log", "Revision:"),
+    "zoidberg_version": meta["h8_ny8"]["software_version"],
+    "grids": meta,
+    "bounds": {
+        "full": FULL_BOUNDS,
+        "short": SHORT_BOUNDS,
+        "defect_N_t0": DEFECT_N_T0,
+        "defect_thermal_t0": DEFECT_T_T0,
+        "kinetic_rate_t0": RATE_K_T0,
+        "ratios": [RATIO_H, RATIO_DY, RATIO_DY_T0],
+        "floors": [
+            FLOOR_SIGN_E,
+            FLOOR_SIGN_E_SHORT,
+            FLOOR_RATIO_H,
+            FLOOR_RATIO_DY,
+            FLOOR_RATIO_DY_T0,
+        ],
+        "closure_moved": CLOSURE_MOVED,
+    },
+    "work_gradient_mismatch": work_mismatch,
+    "runs": results,
+}
 baseline = Path("conservation_advection_baseline.json")
-baseline.write_text(
-    json.dumps({"grids": meta, "runs": results}, indent=1, sort_keys=True)
-)
-print("Baseline written to", baseline)
+baseline.write_text(json.dumps(finite(current), indent=1, sort_keys=True))
+print("Current numbers written to", baseline)
+compare_with_reference(current, Path("baseline_reference.json"))
 
 failures += evaluate(results, work_mismatch)
 
