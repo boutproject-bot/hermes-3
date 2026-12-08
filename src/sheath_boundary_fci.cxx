@@ -342,7 +342,7 @@ void SheathBoundaryFci::transform_impl(GuardedOptions& state) {
     }
   }); // End of yboundary.iter
 
-  if (diagnose) {
+  if (diagnose and mesh->isUnstructured()) {
     diagnostics["e"]["energy_source"] = electron_sheath_source;
   }
 
@@ -459,7 +459,7 @@ void SheathBoundaryFci::transform_impl(GuardedOptions& state) {
       }
     }); // End of yboundary.iter
 
-    if (diagnose) {
+    if (diagnose and mesh->isUnstructured()) {
       diagnostics[kv.first]["energy_source"] = sheath_source;
     }
 

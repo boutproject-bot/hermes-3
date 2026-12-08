@@ -15,11 +15,11 @@
 # run stalls in this geometry).
 #
 # Both runs must reach the end time and agree in the volume averages of
-# Nh+, Ph+ and Pe, in the particle and energy losses since t = 0, in the
-# electron sheath heat sink and in the radial profiles of Nh+ and Pe (bins
-# in R, averaged over Z and y). The ion sheath heat sink is printed only: it
-# is about ten times smaller and changes sign with the resolution on the
-# structured grid.
+# Nh+, Ph+ and Pe, in the particle and energy losses since t = 0 and in the
+# radial profiles of Nh+ and Pe (bins in R, averaged over Z and y). The
+# sheath heat sinks of the unstructured run are printed only: the sheath
+# diagnostics E<species>_sheath are written on unstructured grids only, as
+# structured runs keep the output variables of upstream Hermes-3.
 
 import sys
 import uuid
@@ -167,21 +167,19 @@ def summary(path, unstructured):
             / volume
         )
     for var in ("Ee_sheath", "Eh+_sheath"):
-        result[var] = average(get(var)[-1], evolving)
+        # Only on unstructured grids
+        result[var] = average(get(var)[-1], evolving) if unstructured else None
     return result
 
 
 # Thresholds: about twice the measured differences, at least 0.02 (volume
 # averages below 0.001, 0.009, 0.011; losses below 0.001, 0.040, 0.077;
-# electron sheath sink 0.083; profiles 0.026, 0.026; all with the x guard
-# padding excluded from the volume, 0.94 % of it). Without the two
-# zoidberg options the Pe profiles differ by 0.21; with the earlier rule for
-# wall hits (nearest node on the wall) the electron sheath sink differs by
-# 0.43.
+# profiles 0.026, 0.026; all with the x guard padding excluded from the
+# volume, 0.94 % of it). Without the two zoidberg options the Pe profiles
+# differ by 0.21.
 AVERAGE_TOL = 0.03
 PARTICLE_LOSS_TOL = 0.02
 LOSS_TOL = 0.15
-SHEATH_TOL = 0.2
 PROFILE_TOL = 0.06
 
 make_structured()
@@ -212,7 +210,6 @@ for name, case in (("structured", s), ("unstructured", u)):
 checks = [(var, AVERAGE_TOL) for var in ("Nh+", "Ph+", "Pe")]
 checks += [("loss Nh+", PARTICLE_LOSS_TOL)]
 checks += [(f"loss {var}", LOSS_TOL) for var in ("Ph+", "Pe")]
-checks += [("Ee_sheath", SHEATH_TOL), ("Eh+_sheath", None)]
 for key, tol in checks:
     diff = abs(u[key] - s[key]) / abs(s[key])
     print(
@@ -225,6 +222,8 @@ for var in ("Nh+", "Pe"):
     diff = np.max(abs(pu - ps)) / (ps.max() - ps.min())
     print(f"{var}: radial profiles differ by {diff:.3f} of the radial variation")
     ok = ok and diff <= PROFILE_TOL
+for var in ("Ee_sheath", "Eh+_sheath"):
+    print(f"{var}: unstructured {u[var]:.4e} (not checked)")
 
 if ok:
     print(" => Test passed")

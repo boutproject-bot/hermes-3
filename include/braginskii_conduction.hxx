@@ -72,7 +72,7 @@ private:
       all_kappa_par_timelim_max; ///< Largest kappa_par the timescale limiter allows
   std::map<std::string, Field3D>
       all_flow_ylow_conduction; ///< Conduction energy flow diagnostics
-  /// Conduction energy source (diagnostics). On unstructured grids it
+  /// Conduction energy source (diagnostics, unstructured grids only). It
   /// includes the values at the Dirichlet wall nodes (RGN_WALL_NODES, grid
   /// variable wall_node > 0): their (negative) sum is the energy exchanged
   /// with the walls
