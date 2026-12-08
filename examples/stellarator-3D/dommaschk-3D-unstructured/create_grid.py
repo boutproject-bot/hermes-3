@@ -24,7 +24,6 @@ from pathlib import Path
 
 import numpy as np
 import zoidberg
-from scipy.spatial import KDTree
 from zoidberg.unstructured import (
     UnstructuredGrid,
     build_grid_data,
@@ -56,16 +55,6 @@ def surface_lines(r_start):
     return flux_surface_lines(
         field, np.linspace(0.0, YPERIOD, NY, endpoint=False), r_start
     )
-
-
-def radial_coordinate(pol):
-    """0 on the inner wall, 1 on the outer wall: d_in / (d_in + d_out),
-    with d the distance to the nearest wall node. Used for the initial
-    profile (BOUT++'s index x is not geometric on unstructured grids)."""
-    w_in, w_out = pol.walls
-    d_in, _ = KDTree(pol.points[w_in]).query(pol.points)
-    d_out, _ = KDTree(pol.points[w_out]).query(pol.points)
-    return d_in / (d_in + d_out)
 
 
 def main():
@@ -136,7 +125,6 @@ def main():
                 f"{n_hits} {name} wall hits from evolving nodes: the Dommaschk "
                 "example must have no parallel boundaries"
             )
-    data["xs"] = grid.to3d([radial_coordinate(p) for p in planes])
     # Common radial label of the structured and unstructured examples (the
     # initial profile): distances to the traced flux surfaces
     label = FluxLabel(lines=lines)
