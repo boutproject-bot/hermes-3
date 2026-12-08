@@ -42,6 +42,8 @@ WALL_NODES = (
 )
 
 NOT_FCI = "Unstructured grids need mesh:paralleltransform:type = fci"
+# Components built only with 2D metrics
+NOT_3D = "This not (yet) compatible with 3D metrics"
 
 # (name, command-line options, expect failure, expected text)
 CASES = [
@@ -147,6 +149,32 @@ CASES = [
         ),
         True,
         guard("Neutral pump (neutral_pump)"),
+    ),
+    (
+        "neutral_boundary_sol",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_sol=true"
+        ),
+        True,
+        guard("neutral_boundary_sol"),
+    ),
+    (
+        "neutral_boundary_pfr",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_pfr=true"
+        ),
+        True,
+        guard("neutral_boundary_pfr"),
+    ),
+    # Built only with 2D metrics (refused there by requireStructuredMesh);
+    # unstructured grids need 3D metrics, where the component is unavailable
+    (
+        "neutral_full_velocity",
+        "hermes:components=h+,d d:type=neutral_full_velocity d:AA=2",
+        True,
+        NOT_3D,
     ),
     (
         "low_n_diffuse_perp",
