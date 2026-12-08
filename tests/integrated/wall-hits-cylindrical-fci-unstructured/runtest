@@ -60,6 +60,7 @@ from zoidberg.field import MagneticField
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from fci_balance_utils import bohm_speed, limit_free
 from unstructured_utils import cell_volume, evolving_nodes, wall_nodes
 
 R_IN, R_OUT, LZ, LY = 1.5, 2.5, 1.0, 2.0 * np.pi
@@ -239,15 +240,6 @@ def run():
     return status == 0
 
 
-def limit_free(fm, fc):
-    """sheath_boundary_fci limitFree, mode 1 (exponential extrapolation)"""
-    return np.where(fm < 1e-10, fc, fc**2 / fm)
-
-
-def bohm_speed(c, u):
-    return 0.5 * (c + u + np.sqrt((c - u) ** 2 + (BOHM_SMOOTHING * c) ** 2))
-
-
 def balances(evolving, forward, backward, maps):
     def get(var):
         return collect(var, path="data", info=False, xguards=True, yguards=False)[
@@ -295,7 +287,7 @@ def balances(evolving, forward, backward, maps):
         t_sheath = {sp: np.maximum(face(T[sp]), 1e-5) for sp in T}
         sound = np.sqrt((t_sheath["h+"] + t_sheath["e"]) / MASS["h+"])
         # Zero current: the electrons leave at the ion speed
-        v_sheath = bohm_speed(sound, np.abs(V[:, cx, cy]))
+        v_sheath = bohm_speed(sound, np.abs(V[:, cx, cy]), BOHM_SMOOTHING)
         flow["N"] = flow["N"] + np.sum(n_sheath * v_sheath * weight, axis=1)
         for sp, pressure in P.items():
             flow[f"P {sp}"] = flow[f"P {sp}"] + np.sum(

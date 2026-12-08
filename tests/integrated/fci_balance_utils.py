@@ -11,6 +11,7 @@ from boututils.run_wrapper import launch_safe, shell
 
 
 def limit_free(fm, fc):
+    """sheath_boundary_fci limitFree, mode 1 (exponential extrapolation)"""
     return np.where(fm < 1e-10, fc, fc**2 / fm)
 
 
