@@ -84,23 +84,30 @@ def z0(nz):
     return -0.5 * LZ + 0.5 * LZ / nz
 
 
+def _slab(nR, nZ, seed, jitter_dirs, periodic_R=False, **kwargs):
+    """Jittered nR x nZ node slab on R in [1.5, 2.5], Z in the structured
+    grid's range, periodic in Z"""
+    return UnstructuredPoloidalGrid.slab(
+        nR,
+        nZ,
+        LX,
+        LZ,
+        R0=RSHIFT - 0.5 * LX,
+        Z0=z0(nZ),
+        jitter=0.2,
+        jitter_dirs=jitter_dirs,
+        periodic_R=periodic_R,
+        periodic_Z=True,
+        seed=seed,
+        **kwargs,
+    )
+
+
 def slab_y_poloidal():
     """Counterpart of MMS_slab_y (nx = 6 with MXG = 2, nz = 4): 6 x 8 nodes
     on R in [1.5, 2.5], periodic in Z. The field is straight, so every
     parallel map is an injection."""
-    return UnstructuredPoloidalGrid.slab(
-        6,
-        8,
-        LX,
-        LZ,
-        R0=RSHIFT - 0.5 * LX,
-        Z0=z0(8),
-        jitter=0.2,
-        jitter_dirs="z",
-        periodic_R=False,
-        periodic_Z=True,
-        seed=100,
-    )
+    return _slab(6, 8, 100, "z")
 
 
 def slab_bc_poloidal():
@@ -108,58 +115,21 @@ def slab_bc_poloidal():
     smallest mesh that supports the order-4 parallel stencils (19 nodes).
     The field is straight, so every node solves the same 1D problem; a small
     mesh keeps the 256-plane golden-answer test fast."""
-    return UnstructuredPoloidalGrid.slab(
-        5,
-        4,
-        LX,
-        LZ,
-        R0=RSHIFT - 0.5 * LX,
-        Z0=z0(4),
-        jitter=0.2,
-        jitter_dirs="z",
-        periodic_R=False,
-        periodic_Z=True,
-        seed=100,
-    )
+    return _slab(5, 4, 100, "z")
 
 
 def slab_xz_poloidal(n):
     """Counterpart of MMS_slab_xz (n x n interior points): n x n nodes,
     doubly periodic. The MMS solutions are periodic in x and z, and
     ThisField is periodic in R with period Lx = 1."""
-    return UnstructuredPoloidalGrid.slab(
-        n,
-        n,
-        LX,
-        LZ,
-        R0=RSHIFT - 0.5 * LX,
-        Z0=z0(n),
-        jitter=0.2,
-        jitter_dirs="rz",
-        periodic_R=True,
-        periodic_Z=True,
-        seed=200 + n,
-    )
+    return _slab(n, n, 200 + n, "rz", periodic_R=True)
 
 
 def slab_xz_walls_poloidal(n):
     """Counterpart of MMS_slab_xz with its Dirichlet x walls: n + 1 node
     layers from R = 1.5 to 2.5 (nodes on both walls), periodic in Z. The wall
     nodes become Dirichlet nodes (dirichlet_walls=True)."""
-    return UnstructuredPoloidalGrid.slab(
-        n + 1,
-        n,
-        LX,
-        LZ,
-        R0=RSHIFT - 0.5 * LX,
-        Z0=z0(n),
-        jitter=0.2,
-        jitter_dirs="rz",
-        periodic_R=False,
-        periodic_Z=True,
-        seed=300 + n,
-        r_on_walls=True,
-    )
+    return _slab(n + 1, n, 300 + n, "rz", r_on_walls=True)
 
 
 def annulus_poloidal(mesh_size):
