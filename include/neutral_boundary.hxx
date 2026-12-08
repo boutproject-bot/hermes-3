@@ -42,6 +42,9 @@ private:
   BoutReal thermal_refl_temperature;
 
   Field3D target_energy_source, wall_energy_source; ///< Diagnostic for power loss
+  /// Surface area of the wall over the area perpendicular to the field at
+  /// each target (1 if the grid file does not give it)
+  Field3D target_area_factor_ylow, target_area_factor_yhigh;
 
   bool diagnose; ///> Save diagnostic variables?
 

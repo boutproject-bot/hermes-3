@@ -37,6 +37,18 @@ Recycling::Recycling(std::string name, Options& alloptions, Solver*)
   is_pump = 0.0;
   mesh->get(is_pump, std::string("is_pump"));
 
+  // Targets the field meets at an angle: surface area of the wall over the
+  // area perpendicular to the field (1 / sine of the incidence angle), for
+  // the fluxes of atoms onto the wall. Optional in the grid file
+  mesh->get(target_area_factor_ylow, "target_area_factor_ylow", 1.0);
+  mesh->get(target_area_factor_yhigh, "target_area_factor_yhigh", 1.0);
+  wall_normal_launch =
+      alloptions[name]["wall_normal_launch"]
+          .doc("Give atoms recycled at a target the momentum along the field of a "
+               "cosine distribution about the wall normal at the recycling energy? "
+               "Needs target_area_factor_ylow/yhigh in the grid file")
+          .withDefault<bool>(false);
+
   // We need sheath heat flux for fast recycling to work. We can't get it because
   // the advection component is in the finally() of evolve_pressure, so we must
   // recalculate it. This is only possible for sheath_boundary_simple where
@@ -201,7 +213,11 @@ Recycling::Recycling(std::string name, Options& alloptions, Solver*)
       "from", std::vector<std::string>(from_species.begin(), from_species.end()));
   substitutePermissions("to_inputs", {"AA", "density", "pressure", "temperature"});
   substitutePermissions("from_inputs", {"density", "velocity", "temperature"});
-  substitutePermissions("outputs", {"density_source", "energy_source"});
+  substitutePermissions(
+      "outputs",
+      wall_normal_launch
+          ? std::vector<std::string>{"density_source", "energy_source", "momentum_source"}
+          : std::vector<std::string>{"density_source", "energy_source"});
 }
 
 void Recycling::transform_impl(GuardedOptions& state) {
@@ -243,6 +259,7 @@ void Recycling::transform_impl(GuardedOptions& state) {
 
     channel.pump_density_source = 0;
     channel.pump_energy_source = 0;
+    Field3D momentum_source{0.0, mesh};
 
     // Recycling at the divertor target plates
     if (target_recycle) {
@@ -281,6 +298,9 @@ void Recycling::transform_impl(GuardedOptions& state) {
                         * (pnt.current(dz) + pnt.next(dz));
         }
         BoutReal volume = J[i] * dx[i] * dy[i] * dz[i];
+        // Surface area of the wall over the area perpendicular to the field
+        const BoutReal area_factor =
+            (pnt.dir() > 0) ? target_area_factor_yhigh[i] : target_area_factor_ylow[i];
 
         // If cell is a pump, overwrite multiplier with pump multiplier
         BoutReal multiplier = channel.target_multiplier;
@@ -315,8 +335,11 @@ void Recycling::transform_impl(GuardedOptions& state) {
 
           // Free boundary condition on Nn, Tn
           // Used in this component only
-          BoutReal nnguard = SQ(Nn[i]) / pnt.prev(Nnlim);
-          BoutReal tnguard = SQ(Tn[i]) / pnt.prev(Tnlim);
+          // (floors on the values, so that the parallel slices of the state
+          // are enough on FCI meshes)
+          const BoutReal nnprev = floor(pnt.prev(Nn), density_floor);
+          BoutReal nnguard = SQ(Nn[i]) / nnprev;
+          BoutReal tnguard = SQ(Tn[i]) / (floor(pnt.prev(Pn), pressure_floor) / nnprev);
 
           // Calculate wall conditions
           BoutReal nnsheath = 0.5 * (Nn[i] + nnguard);
@@ -327,12 +350,14 @@ void Recycling::transform_impl(GuardedOptions& state) {
           // Calculate particle and energy fluxes of neutrals hitting the pump
           // Assume thermal velocity greater than perpendicular velocity and use it for
           // flux calc
-          BoutReal pump_neutral_particle_flow = v_th * nnsheath * daparsheath; // [s^-1]
+          // on the surface of the wall
+          BoutReal pump_neutral_particle_flow =
+              v_th * nnsheath * daparsheath * area_factor; // [s^-1]
           pump_neutral_particle_sink = pump_neutral_particle_flow / volume
                                        * (1 - multiplier); // Particle sink [s^-1 m^-3]
 
           BoutReal pump_neutral_energy_flow =
-              2.0 * tnsheath * v_th * nnsheath * daparsheath; // [W]
+              2.0 * tnsheath * v_th * nnsheath * daparsheath * area_factor; // [W]
           pump_neutral_energy_sink =
               pump_neutral_energy_flow / volume * (1 - multiplier); // heatsink [W m^-3]
 
@@ -353,6 +378,15 @@ void Recycling::transform_impl(GuardedOptions& state) {
 
         channel.target_recycle_energy_source[i] += recycle_energy_flow / volume;
         energy_source[i] += recycle_energy_flow / volume - pump_neutral_energy_sink;
+
+        if (wall_normal_launch) {
+          // Mean wall-normal speed of a cosine distribution at the recycling
+          // energy; its component along the field is that times the sine of
+          // the incidence angle, away from the wall
+          const BoutReal launch_speed = (2. / 3) * sqrt(2. * channel.target_energy / AAn);
+          momentum_source[i] -= pnt.dir() * AAn * (recycle_particle_flow / volume)
+                                * launch_speed / area_factor;
+        }
       });
     }
 
@@ -633,6 +667,9 @@ void Recycling::transform_impl(GuardedOptions& state) {
     // Put the updated sources back into the state
     set<Field3D>(species_to["density_source"], density_source);
     set<Field3D>(species_to["energy_source"], energy_source);
+    if (wall_normal_launch) {
+      add(species_to["momentum_source"], momentum_source);
+    }
   }
 }
 

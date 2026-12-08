@@ -515,6 +515,23 @@ A cell must satisfy the following conditions to be considered part of the pump:
 
 The field `is_pump` must be created by the user and added to the grid file as a `Field2D`.
 
+Targets that the field meets at an angle
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+At a target, the flow of ions uses the area of the flux tube perpendicular
+to the magnetic field. Neutrals meet the surface of the wall, which is larger
+by one over the sine of the angle between the field and the wall. On FCI
+meshes the grid file can give this ratio for each cell next to a target, as
+the fields ``target_area_factor_ylow`` and ``target_area_factor_yhigh``
+(surface area of the wall over the area perpendicular to the field; 1 if the
+grid file does not have them). The neutrals absorbed by a pump at the target
+and the energy that ``neutral_boundary`` exchanges with the target are then
+taken over the surface of the wall. With ``wall_normal_launch = true`` in the
+``[recycling]`` section, recycled neutrals also start with the momentum along
+the field of a cosine distribution about the wall normal at the recycling
+energy, :math:`\frac{2}{3}\sqrt{2 E / m_n}` times the sine of that angle,
+away from the wall.
+
 Diagnostic variables and settings
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

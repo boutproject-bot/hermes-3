@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Neutral atoms on a list of cells of any shape (shiftedmap).
+
+1. Cross-field diffusion without flux limiters,
+
+       dN/dt = div(Dnn N grad ln P),   dP/dt = (5/3) div(Dnn P grad ln P),
+
+   goes through the faces of the cells. The time derivatives in Hermes-3's
+   units, on 1 and 2 processors, are compared with the same sums written
+   with numpy from the coefficients of the grid file.
+2. A list of cells has no index-space derivatives for the gradient in the
+   flux limiters. It comes from the same operator D,
+   |grad f|^2 = D(f^2) / 2 - f D(f) = sum over faces of (T / 2) (df)^2 / volume.
+   The gradient the limiter used is recovered from the limited and the
+   unlimited diffusion coefficients and compared with that sum.
+3. At a target the field can meet the wall at a small angle. Where the grid
+   file gives the surface area of the wall over the area of the flux tube
+   (target_area_factor_ylow/yhigh), the atoms absorbed by a pump and the
+   energy atoms give to the wall scale with it, the recycled ions do not,
+   and with recycling:wall_normal_launch the recycled atoms start with the
+   momentum along the field of a cosine distribution about the wall normal.
+4. d:fci_reconstruct (limited second-order advection along the field, as
+   for the plasma species) changes the three equations of the atoms and
+   keeps their number.
+"""
+
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+from boutdata.collect import collect
+from boututils.run_wrapper import launch_safe
+from netCDF4 import Dataset
+from zoidberg import shiftedmap
+
+NR, NP = 3, 5
+AA, NU = 2.0, 0.01  # As in data/BOUT.inp
+NU_LIMITED = 1e-4  # Collision frequency for the check of the limiter
+FLUX_LIMIT, FLOOR, CEILING = 0.5, 0.01, 100.0  # floor and ceiling in 1/m
+RECYCLE_ENERGY = 3.0  # eV, the default of target_recycle_energy
+TOLERANCE = 1e-9
+
+if not hasattr(shiftedmap, "recast_faces"):
+    print("zoidberg.shiftedmap has no recast_faces: skipped")
+    sys.exit(77)
+
+
+def write_faces(path):
+    """NR flux tubes of NP cells between two targets, tube 0 at the core
+    boundary, as a flat-cell grid file (variables us_*)"""
+    rng = np.random.default_rng(11)
+    ncells = NR * NP
+    cells = rng.permutation(ncells).reshape(NR, NP)
+    faces, ghosts = [], []  # faces: L, R, kind, flux, kpar, tiso
+
+    def ghost(kind):
+        ghosts.append(kind)
+        return ncells + len(ghosts) - 1
+
+    for r in range(NR):
+        for p in range(NP):
+            c = cells[r, p]
+            flux = 0.3 + 0.1 * r
+            if p + 1 < NP:
+                faces.append((c, cells[r, p + 1], 0, flux, 2.0 + r + p, 0.4 + 0.1 * p))
+            else:
+                faces.append((c, ghost(2), 2, flux, 0.0, 0.0))
+            if p == 0:
+                faces.append((c, ghost(2), 2, -flux, 0.0, 0.0))
+            if r + 1 < NR:
+                faces.append((cells[r + 1, p], c, 0, 0.0, 0.0, 1.0 + 0.2 * r + 0.3 * p))
+            if r == 0:
+                faces.append((c, ghost(1), 1, 0.0, 0.0, 0.9))
+    nall = ncells + len(ghosts)
+    radial = np.zeros(nall, int)
+    radial[cells.ravel()] = np.repeat(np.arange(NR), NP)
+    v = {
+        "us_kind": np.concatenate([np.zeros(ncells, int), ghosts]),
+        # Volumes per radian [m^3] and fields [T] of a small machine
+        "us_vol": np.concatenate(
+            [1e-2 * (0.5 + rng.random(ncells)), np.zeros(len(ghosts))]
+        ),
+        "us_B": 1.5 + rng.random(nall),
+        "us_Bt": 1.2 + 0.2 * rng.random(nall),
+        "us_R": 0.8 + 0.3 * rng.random(nall),
+        "us_Z": rng.random(nall),
+        "us_psi": 0.01 * radial + 0.001 * rng.random(nall),
+    }
+    for k, var in enumerate(("L", "R", "kind", "flux", "kpar", "tiso")):
+        v[f"us_face_{var}"] = np.array([f[k] for f in faces])
+    v["us_face_tperp"] = 0.5 * v["us_face_tiso"]
+    v["us_face_B"] = 1.5 + rng.random(len(faces))
+    # Surface area of each face: 5 to 30 times the area of the flux tube
+    tube = np.abs(v["us_face_flux"]) / v["us_face_B"]
+    v["us_face_area"] = np.where(
+        tube > 0, tube * (5 + 25 * rng.random(len(faces))), 0.1
+    )
+    with Dataset(path, "w") as d:
+        d.createDimension("us_cell", nall)
+        d.createDimension("us_face", len(faces))
+        for var, value in v.items():
+            dim = "us_face" if var.startswith("us_face") else "us_cell"
+            d.createVariable(var, "i4" if value.dtype.kind == "i" else "f8", (dim,))[
+                ...
+            ] = value
+
+
+def faces_sum(flat, ncolumns, a, f, weight):
+    """Sum over the faces of each cell of
+    coefficient * mean(a) * weight(f in the neighbour - f) / volume,
+    in the units of the grid file"""
+    total = np.zeros(len(f))
+    for kind, name in (
+        ("xmap", "inner"),
+        ("xmap", "outer"),
+        ("pmap", "forward"),
+        ("pmap", "backward"),
+    ):
+        x = flat[f"{kind}_{name}_x"]
+        has = (x >= 0) & (x < ncolumns)
+        nb = np.where(has, 2 * x + flat[f"{kind}_{name}_y"], 0).astype(int)
+        coef = np.where(has, flat[f"xmap_{name}_coef"], 0.0)
+        total += coef * 0.5 * (a + a[nb]) * weight(f[nb] - f)
+    return total / flat["J"]
+
+
+def run(name, nproc, options=""):
+    path = Path(name)
+    path.mkdir(exist_ok=True)
+    shutil.copy("data/BOUT.inp", path)
+    status, output = launch_safe(
+        f"../../../hermes-3 -d {path} NXPE={nproc} {options}", nproc=nproc, pipe=True
+    )
+    path.joinpath("run.log").write_text(output)
+    if status != 0:
+        print(output)
+        sys.exit(1)
+
+    def get(var):
+        return collect(var, path=str(path), info=False, tind=0).reshape(-1)
+
+    return get
+
+
+write_faces("faces.nc")
+out = shiftedmap.recast_faces("faces.nc", "faces_map.nc")
+boundary = out["boundary"]
+ncells = len(boundary)
+ncolumns = ncells // 2
+domain = boundary == 0
+with Dataset("faces_map.nc") as d:
+    flat = {
+        var: np.asarray(d[var][...]).reshape(ncells)
+        for var in d.variables
+        if d[var].ndim == 2
+    }
+if "target_area_factor_ylow" not in flat:
+    print("zoidberg.shiftedmap.recast_faces has no wall areas: skipped")
+    sys.exit(77)
+
+# Fields of the input file, different in each cell. A boundary cell has the
+# values of the cell it bounds.
+rng = np.random.default_rng(29)
+fields = {
+    "nn_0": 0.5 + rng.random(ncells),
+    # temperatures of 3 to 30 eV: far above the floor of the temperature
+    "pn_0": 0.2 * (0.5 + rng.random(ncells)),
+    "ni_0": 0.5 + rng.random(ncells),
+    "nv_0": 0.05 * (rng.random(ncells) - 0.5),
+}
+bounded = np.where(boundary == 1)[0] - 1
+for value in fields.values():
+    value[bounded + 1] = value[bounded]
+# Targets: the cells whose neighbour along the field is the wall. All pump.
+at_yhigh = (flat["pmap_forward_x"] == ncolumns) & domain
+at_ylow = (flat["pmap_backward_x"] == ncolumns) & domain
+assert at_yhigh.sum() == NR and at_ylow.sum() == NR
+with Dataset("faces_map.nc", "a") as d:
+    for var, value in {**fields, "is_pump": (at_yhigh | at_ylow) * 1.0}.items():
+        d.createVariable(var, "f8", ("x", "y"))[...] = value.reshape(ncolumns, 2)
+# The same grid without the wall areas
+shutil.copy("faces_map.nc", "faces_map_unit.nc")
+with Dataset("faces_map_unit.nc", "a") as d:
+    for side in ("ylow", "yhigh"):
+        d[f"target_area_factor_{side}"][...] = 1.0
+
+n, p = fields["nn_0"], fields["pn_0"]
+dnn = (p / n) / AA / NU
+log_p = np.log(p)
+success = True
+
+
+def check(what, result, expected, where=domain):
+    global success
+    size = np.max(np.abs(expected[where]))
+    error = np.max(np.abs(result - expected)[where]) / size
+    print(f"  {what}: differs by {error:.2e} of its largest value {size:.2e}")
+    if not error < TOLERANCE or not size > 1e-12:
+        success = False
+
+
+for nproc in (1, 2):
+    print(f"{nproc} processor(s)")
+    # 1. Diffusion without limiters
+    # (the sections of the plasma species are used only for the wall)
+    alone = "input:error_on_unused_options=false"
+    get = run(f"unlimited_np{nproc}", nproc, alone)
+    rho_s0 = float(collect("rho_s0", path=f"unlimited_np{nproc}", info=False))
+    # Coefficients are lengths [m] and volumes [m^3]; Hermes-3 has lengths in rho_s0
+    scale = rho_s0**2
+    check(
+        "d(Nd)/dt",
+        get("ddt(Nd)"),
+        scale * faces_sum(flat, ncolumns, dnn * n, log_p, lambda df: df),
+    )
+    check(
+        "d(Pd)/dt",
+        get("ddt(Pd)"),
+        (5.0 / 3) * scale * faces_sum(flat, ncolumns, dnn * p, log_p, lambda df: df),
+    )
+
+    # 2. The gradient in the flux limiter
+    # with fewer collisions, so that the limiter sets the coefficient
+    get = run(
+        f"limited_np{nproc}",
+        nproc,
+        f"d:flux_limit={FLUX_LIMIT} d:collisionality_override={NU_LIMITED} {alone}",
+    )
+    limited, unlimited = get("Dnnd"), get("Dnnd_unlimited")
+    check("unlimited Dnn", unlimited, dnn * NU / NU_LIMITED)
+    if not np.all(limited[domain] < 0.9 * unlimited[domain]):
+        print("  the limiter does not act in every cell")
+        success = False
+    vbar = np.sqrt(8.0 * (p / n) / (np.pi * AA))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        regularised = FLUX_LIMIT * 0.25 * vbar * (1 / limited - 1 / unlimited)
+        ceiled = regularised**2 - (FLOOR * rho_s0) ** 2
+        g_max_sq = (CEILING * rho_s0) ** 2
+        gradient_sq = ceiled * g_max_sq / (g_max_sq - ceiled)
+    expected = scale * faces_sum(
+        flat, ncolumns, np.ones(ncells), log_p, lambda df: 0.5 * df**2
+    )
+    check("|grad ln P|^2 of the limiter", gradient_sq, expected)
+
+    # 3. The wall at the targets
+    wall = (
+        '"hermes:components=(d+, d, e, sheath_boundary_fci, recycling)" '
+        '"d:type=neutral_mixed, neutral_boundary" d:evolve_momentum=true'
+    )
+    area = run(f"area_np{nproc}", nproc, wall)
+    unit = run(f"unit_np{nproc}", nproc, wall + " mesh:file=faces_map_unit.nc")
+    launch = run(
+        f"launch_np{nproc}", nproc, wall + " recycling:wall_normal_launch=true"
+    )
+    targets = at_yhigh | at_ylow
+    factor = np.where(at_yhigh, flat["target_area_factor_yhigh"], 1.0) * np.where(
+        at_ylow, flat["target_area_factor_ylow"], 1.0
+    )
+    if not np.all(factor[targets] > 4.0):
+        print("  the grid has no wall areas")
+        success = False
+    check(
+        "recycled atoms, with and without wall areas",
+        area("Sd_target_recycle"),
+        unit("Sd_target_recycle"),
+        targets,
+    )
+    for var, what in (
+        ("Sd_pump", "atoms pumped"),
+        ("Ed_pump", "energy pumped"),
+        ("Ed_target_refl", "energy given to the wall"),
+    ):
+        check(f"{what} over the wall's surface", area(var), factor * unit(var), targets)
+    # Mean wall-normal speed of a cosine distribution at the recycling energy
+    tnorm = float(collect("Tnorm", path=f"area_np{nproc}", info=False))
+    speed = (2.0 / 3) * np.sqrt(2.0 * (RECYCLE_ENERGY / tnorm) / AA)
+    direction = np.where(at_yhigh, 1.0, 0.0) - np.where(at_ylow, 1.0, 0.0)
+    expected = -direction * AA * area("Sd_target_recycle") * speed / factor
+    check(
+        "momentum of the recycled atoms",
+        launch("ddt(NVd)") - area("ddt(NVd)"),
+        expected,
+        targets,
+    )
+
+    # 4. Limited second-order advection along the field (d:fci_reconstruct),
+    # as for the plasma species: it changes the three equations, and only
+    # moves atoms between cells
+    rebuilt = run(f"reconstruct_np{nproc}", nproc, wall + " d:fci_reconstruct=true")
+    for var in ("Nd", "Pd", "NVd"):
+        change = rebuilt(f"ddt({var})") - area(f"ddt({var})")
+        size = np.max(np.abs(area(f"ddt({var})")[domain]))
+        moved = np.sum(np.abs(change * flat["J"])[domain])
+        print(
+            f"  fci_reconstruct changes d({var})/dt by up to {np.max(np.abs(change[domain])) / size:.2e} of its largest value"
+        )
+        if not np.max(np.abs(change[domain])) > 1e-6 * size:
+            success = False
+        if var == "Nd":
+            net = abs(np.sum((change * flat["J"])[domain]))
+            print(f"  and creates {net / moved:.2e} of the atoms it moves")
+            if not net < TOLERANCE * moved:
+                success = False
+
+if success:
+    print(" => Test passed")
+    sys.exit(0)
+print(" => Test failed")
+sys.exit(1)

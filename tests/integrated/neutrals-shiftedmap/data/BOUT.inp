@@ -1,0 +1,99 @@
+# Neutral atoms on a list of cells of any shape (shiftedmap parallel
+# transform): cross-field diffusion through the faces, the gradient of its
+# flux limiter, and the wall at the targets. The grid is written by runtest,
+# which also sets the options marked below.
+nout = 1
+timestep = 1e-3
+
+MXG = 0
+MYG = 2
+MZ = 1  # axisymmetric
+
+[mesh]
+file = "faces_map.nc"
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = shiftedmap
+
+[input:grid_variables]
+nn_0 = field3d
+pn_0 = field3d
+ni_0 = field3d
+nv_0 = field3d
+
+[solver]
+type = pvode
+rtol = 1e-10
+atol = 1e-12
+
+[hermes]
+components = d  # runtest: with ions, electrons, sheath and recycling for the wall
+Nnorm = 1e19  # Reference density [m^-3]
+Bnorm = 2     # Reference magnetic field [T]
+Tnorm = 50    # Reference temperature [eV]
+
+[d]
+type = neutral_mixed  # runtest: and neutral_boundary for the wall
+AA = 2
+collisionality_override = 0.01  # Dnn = (T / AA) / 0.01 in normalised units
+evolve_momentum = false         # runtest: true for the wall
+neutral_conduction = false
+neutral_viscosity = false
+flux_limit = -1                 # runtest: 0.5 for the limiter
+flux_limiter_sharpness = 1
+limiter_gradient_floor = 0.01   # 1/m
+limiter_gradient_ceiling = 100  # 1/m
+diagnose = true
+output_ddt = true
+
+[Nd]
+function = gridvar:nn_0
+bndry_all = neumann
+
+[Pd]
+function = gridvar:pn_0
+bndry_all = neumann
+
+[NVd]
+function = gridvar:nv_0
+bndry_all = neumann
+
+# Used only with the wall
+
+[d+]
+type = evolve_density, evolve_momentum, evolve_pressure
+diagnose = true  # also for the recycling of this species
+AA = 2
+charge = 1
+thermal_conduction = false
+recycle_as = d
+target_recycle = true
+target_recycle_multiplier = 1.0
+neutral_pump = true             # where the grid file has is_pump = 1
+pump_recycle_multiplier = 0.9
+
+[Nd+]
+function = gridvar:ni_0
+bndry_all = neumann
+
+[Pd+]
+function = gridvar:ni_0
+bndry_all = neumann
+
+[NVd+]
+function = 0
+bndry_all = neumann
+
+[e]
+type = quasineutral, zero_current, evolve_pressure
+AA = 1 / 1836
+charge = -1
+thermal_conduction = false
+
+[Pe]
+function = gridvar:ni_0
+bndry_all = neumann
+
+[recycling]
+species = d+

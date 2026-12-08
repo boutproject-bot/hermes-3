@@ -365,6 +365,8 @@ grids too, with the neighbours along the field line in the place of cells
 :math:`i \pm 1`. On a grid whose field-line maps connect each cell to the
 next cell of its flux tube, the result is that of the field-aligned
 operators on the same cells (test ``field-aligned-fci-unstructured``).
+``neutral_mixed`` has the same option for the parallel advection of the
+neutral density, pressure and momentum.
 
 .. _sec-slope-limiter-settings:
 

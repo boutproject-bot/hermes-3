@@ -86,6 +86,11 @@ private:
   Field2D is_pump; ///< 1 = pump, 0 = no pump. Provided by user in
                    ///<
                    ///< grid file.
+
+  /// Surface area of the wall over the area perpendicular to the field at
+  /// each target (1 if the grid file does not give it)
+  Field3D target_area_factor_ylow, target_area_factor_yhigh;
+  bool wall_normal_launch; ///< Recycled atoms start along the wall normal
   /// Inputs
   ///
   /// - species

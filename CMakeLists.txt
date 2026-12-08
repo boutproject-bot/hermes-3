@@ -597,6 +597,10 @@ if(HERMES_TESTS)
   # ExB advection through the faces of a list of cells of any shape
   hermes_add_integrated_test(exb-shiftedmap REQUIRES BOUT_USE_METRIC_3D
                              zoidberg_shiftedmap_FOUND)
+  # Neutral atoms on a list of cells: diffusion through the faces, the
+  # gradient of the flux limiter, and the wall at the targets
+  hermes_add_integrated_test(neutrals-shiftedmap REQUIRES BOUT_USE_METRIC_3D
+                             zoidberg_shiftedmap_FOUND)
   # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and zero
   # ExB advection with the potential set
   hermes_add_integrated_test(

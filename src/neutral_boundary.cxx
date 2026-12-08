@@ -27,6 +27,10 @@ NeutralBoundary::NeutralBoundary(std::string name, Options& alloptions,
                 .withDefault<bool>(true);
   yboundary = bout::boundary::YBoundary(*mesh, lower_y, upper_y);
   sol = options["neutral_boundary_sol"].doc("Boundary on SOL?").withDefault<bool>(false);
+  // Targets the field meets at an angle: surface area of the wall over the
+  // area perpendicular to the field. Optional in the grid file
+  mesh->get(target_area_factor_ylow, "target_area_factor_ylow", 1.0);
+  mesh->get(target_area_factor_yhigh, "target_area_factor_yhigh", 1.0);
   pfr = options["neutral_boundary_pfr"].doc("Boundary on PFR?").withDefault<bool>(false);
   requireStructuredMesh("neutral_boundary_sol", sol);
   requireStructuredMesh("neutral_boundary_pfr", pfr);
@@ -156,8 +160,12 @@ void NeutralBoundary::transform_impl(GuardedOptions& state) {
       if (std::abs(pnt.offset()) != 1) {
         return;
       }
+      // over the surface of the wall, where the grid file gives its ratio
+      // to the area perpendicular to the field
       const BoutReal flow =
-          q * (pnt.dir() > 0 ? coord->cell_area_yhigh()[i] : coord->cell_area_ylow()[i]);
+          q
+          * (pnt.dir() > 0 ? coord->cell_area_yhigh()[i] * target_area_factor_yhigh[i]
+                           : coord->cell_area_ylow()[i] * target_area_factor_ylow[i]);
       cooling_source = flow / coord->cell_volume()[i];
     } else {
       // Cross-sectional area in XZ plane:

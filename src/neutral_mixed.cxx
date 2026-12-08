@@ -76,8 +76,9 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   const BoutReal Omega_ci = 1. / units["seconds"].as<BoutReal>();
   const BoutReal Cs0 = sqrt(SI::qe * Tnorm / SI::Mp);
 
-  // Need to take derivatives in X for cross-field diffusion terms
-  ASSERT0(mesh->xstart > 0);
+  // Need to take derivatives in X for cross-field diffusion terms, except on
+  // a list of cells, where they go through the faces
+  ASSERT0(mesh->xstart > 0 or FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh));
 
   auto& options = alloptions[name];
 
@@ -160,6 +161,11 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
 
   lax_flux =
       options["lax_flux"].doc("Enable stabilising lax flux?").withDefault<bool>(true);
+
+  fci_reconstruct = options["fci_reconstruct"]
+                        .doc("Limited reconstruction in the parallel advection in Fci, "
+                             "as on field-aligned grids?")
+                        .withDefault<bool>(false);
 
   neutral_lmax = options["neutral_lmax"]
                      .doc("Maximum neutral mean free path in [m]. Used to calculate "
@@ -462,6 +468,16 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f) const {
     (*dagp_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
     return grad_R * grad_R + grad_Z * grad_Z;
   }
+  if (FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh)) {
+    // A list of cells has no index-space derivatives. With the operator
+    // D(f) = sum over faces of T (f_neighbour - f) / volume,
+    // D(f^2) / 2 - f D(f) = sum of (T / 2) (f_neighbour - f)^2 / volume,
+    // which is |Grad_perp(f)|^2 for a linear f on cells whose faces are
+    // normal to the lines between the cell centres
+    const Field3D one{1.0, f.getMesh()};
+    return floor(0.5 * (*dagp_op)(one, f * f, false) - f * (*dagp_op)(one, f, false),
+                 0.0);
+  }
   // On structured FCI meshes f must have its parallel slices
   const Vector3D g = Grad_perp(f);
   return g * g;
@@ -475,6 +491,9 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f, const Field3D& scale
     grad_R /= scale;
     grad_Z /= scale;
     return grad_R * grad_R + grad_Z * grad_Z;
+  }
+  if (FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh)) {
+    return perpGradientSquared(f) / SQ(scale);
   }
   const Vector3D g = Grad_perp(f) / scale;
   return g * g;
@@ -938,8 +957,8 @@ void NeutralMixed::finally(const Options& state) {
   /////////////////////////////////////////////////////
   // Neutral density
   TRACE("Neutral density");
-  ddt(Nn) = -FV::Div_par_mod<ParLimiter>(Nn, Vn, sound_speed,
-                                         pf_adv_par_ylow); // Parallel advection
+  ddt(Nn) = -FV::Div_par_mod<ParLimiter>(Nn, Vn, sound_speed, pf_adv_par_ylow, true,
+                                         false, fci_reconstruct); // Parallel advection
 
   // Perpendicular diffusion
   ddt(Nn) += perpDiffusion(DnnNn, logPnlim, pf_adv_perp_xlow, pf_adv_perp_ylow);
@@ -956,7 +975,7 @@ void NeutralMixed::finally(const Options& state) {
 
   ddt(Pn) = -(5. / 3)
                 * FV::Div_par_mod<ParLimiter>( // Parallel advection
-                    Pn, Vn, sound_speed, ef_adv_par_ylow)
+                    Pn, Vn, sound_speed, ef_adv_par_ylow, true, false, fci_reconstruct)
             + (2. / 3) * Vn * Grad_par(Pn); // Work done
 
   // Perpendicular advection of pressure
@@ -999,7 +1018,7 @@ void NeutralMixed::finally(const Options& state) {
 
     ddt(NVn) = -AA
                    * FV::Div_par_fvv<ParLimiter>( // Momentum flow
-                       Nnlim, Vn, sound_speed)
+                       Nnlim, Vn, sound_speed, true, fci_reconstruct)
 
                - Grad_par(Pn); // Pressure gradient
 

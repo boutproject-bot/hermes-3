@@ -104,6 +104,7 @@ private:
   bool precondition{true};        ///< Enable preconditioner?
   bool precon_laplacexy{false};   ///< Use LaplaceXY?
   bool lax_flux;                  ///< Use Lax flux for advection terms
+  bool fci_reconstruct;           ///< Limited reconstruction for Fci
   std::unique_ptr<Laplacian> inv; ///< Laplacian inversion used for preconditioning
 
   /// Perpendicular operator of the grid file, on unstructured meshes only

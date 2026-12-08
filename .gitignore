@@ -82,6 +82,10 @@ tests/integrated/field-aligned-fci-unstructured/structured/
 tests/integrated/field-aligned-fci-unstructured/unstructured/
 tests/integrated/field-aligned-fci-unstructured/unstructured_first_order/
 
+# Generated at run time by tests/integrated/neutrals-shiftedmap/runtest
+tests/integrated/neutrals-shiftedmap/*.nc
+tests/integrated/neutrals-shiftedmap/*_np[12]/
+
 # Generated at run time by tests/integrated/field-aligned-shiftedmap/runtest
 tests/integrated/field-aligned-shiftedmap/*.nc
 tests/integrated/field-aligned-shiftedmap/structured/
