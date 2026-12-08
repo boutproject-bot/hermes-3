@@ -39,17 +39,10 @@ def wall_node(gridfile):
     """Return the ``wall_node`` variable of an unstructured grid file as an
     integer (x, y) array, x guard cells included (as collected with
     ``xguards=True``), y guard cells excluded: 0 evolving node, 1 inner wall
-    node, 2 outer wall node, -1 padding.
-
-    Raises ValueError unless the grid has ``wall_layout = 1``.
+    node, 2 outer wall node, -1 padding. (BOUT++ refuses grids without
+    ``wall_layout = 1``.)
     """
     with netCDF4.Dataset(gridfile) as grid:
-        layout = int(grid["wall_layout"][...]) if "wall_layout" in grid.variables else 0
-        if layout != 1:
-            raise ValueError(
-                f"{gridfile} has wall_layout = {layout}: the unstructured tests "
-                "need wall_layout = 1 (regenerate the grid)"
-            )
         node = np.asarray(grid["wall_node"][:])
     # Unstructured grids have nz = 1
     return node[:, :, 0]
