@@ -371,12 +371,29 @@ def expected_wall_placement(build):
     raise RuntimeError("build did not construct a zoidberg grid")
 
 
-def write(filename, force, build):
+def file_attrs_differ(filename, expected):
+    """Names of the global attributes of ``filename`` that are absent or differ
+    from the ``expected`` values (floats: relative 1e-12)"""
+    with netCDF4.Dataset(filename) as f:
+        return [
+            k
+            for k, v in expected.items()
+            if k not in f.ncattrs() or not np.isclose(f.getncattr(k), v, rtol=1e-12)
+        ]
+
+
+def write(filename, force, build, attrs=None):
+    """Create ``filename`` with ``build(name)`` unless a current file exists.
+    ``attrs``: global attributes that ``build`` writes; a file with other
+    values (or without them) is regenerated"""
     if filename.exists() and not force:
         if file_wall_layout(filename) != WALL_LAYOUT:
             print(filename, "exists with another wall_layout: regenerating")
         elif file_wall_placement(filename) != expected_wall_placement(build):
             print(filename, "exists with another wall_placement: regenerating")
+        elif attrs and file_attrs_differ(filename, attrs):
+            print(filename, "exists with other", file_attrs_differ(filename, attrs))
+            print("  attributes: regenerating")
         else:
             print(filename, "exists")
             return
@@ -528,6 +545,9 @@ def main():
                 folder / f"US_dommaschk_{label}_ny{ny}.fci.grid.nc",
                 args.force,
                 lambda fn, h=mesh_size, ny=ny: dommaschk_grid(fn, h, ny),
+                # A change of the mesh size or of the end-point tolerance
+                # makes a different grid
+                attrs={"mesh_size": mesh_size, "domain_tol": DOMMASCHK_DOMAIN_TOL},
             )
 
     print("Finished creating unstructured grids")

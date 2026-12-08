@@ -84,6 +84,7 @@ from dommaschk_closed_utils import (
     grid_file,
     instantaneous_sums,
     run_hermes,
+    species_option,
 )
 
 SUM_TOL = 1e-12  # round-off of the non-advective terms
@@ -93,6 +94,7 @@ CLOSURE_N = 0.02  # and of the particles (at most 0.54 %)
 PARTS_TOL = 1e-12  # the parts add up to the total rate
 WORK_CANCELLATION = 0.04  # |thermal advection| / |work exchange|, measured 0.013
 MAX_OUTSIDE = 0.1
+DOMAIN_TOL = 0.05  # end-point tolerance the grids were made with
 MIN_FLOOR = 0.1
 MAX_STD_RATIO = 0.9
 
@@ -141,9 +143,12 @@ def check(ok, message, record=None, verbose=True):
         (failures if record is None else record).append(message)
 
 
+AA = species_option("data/BOUT.inp", "AA")
+
+
 def summarize(name, grid):
     """Measured numbers of one run"""
-    run = Run(name, grid)
+    run = Run(name, grid, AA)
     c = run.contents()
     terms = energy_terms(run)
     N0, E0 = c["N"][0], c["E"][0]
@@ -348,7 +353,7 @@ results = {}
 meta = {}
 for key, (label, h, ny) in GRIDS.items():
     grid = Grid(grid_file(label, ny))
-    problems = grid.closedness_problems(MAX_OUTSIDE)
+    problems = grid.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, h * 1e-3)
     check(not problems, f"{key}: grid is closed {problems}")
     meta[key] = {
         "mesh_size_mm": h,

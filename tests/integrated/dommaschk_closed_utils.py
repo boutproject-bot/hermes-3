@@ -18,7 +18,7 @@ weights of the structured balance tests (``fci_balance_utils``) must not be
 used here.
 
 Total particles are ``sum V N``; total energy is
-``sum V (3/2 P + NV^2 / (2 AA N))`` (Hermes-3 normalised units, common to all
+``sum V (3/2 P + NV^2 / (2 AA N))`` (AA from the input; Hermes-3 normalised units, common to all
 terms, so relative changes need no conversion).
 """
 
@@ -72,7 +72,7 @@ class Grid:
         self.nx = self.wall_node.shape[0]
         self.evolving = self.wall_node == 0
 
-    def closedness_problems(self, max_outside=0.1):
+    def closedness_problems(self, max_outside=0.1, domain_tol=None, mesh_size=None):
         """Everything that makes the grid not closed, as a list of strings
         (empty: closed). Closed means: no field line from a node leaves the
         domain (no parallel boundary point, cell or leg), no Dirichlet wall
@@ -81,8 +81,11 @@ class Grid:
         limited to a sagitta of the mesh edges)."""
         problems = []
         for d in ("forward", "backward"):
+            # BOUT++ makes a parallel boundary point where the map leaves
+            # xstart..xend (1..nx-2); zoidberg writes the sentinels -1 and
+            # nx there, which this test includes
             xt = self.xt[d][1:-1]
-            n = int(np.sum((xt < 0) | (xt >= self.nx)))
+            n = int(np.sum((xt < 1) | (xt > self.nx - 2)))
             if n:
                 problems.append(f"{n} {d} field-line hits")
             n = int(np.sum(self.cell_number[d] != -1))
@@ -95,6 +98,11 @@ class Grid:
         n = int(np.sum(self.wall_node > 0))
         if n:
             problems.append(f"{n} Dirichlet wall nodes")
+        # The grid is the one the test is written for (the cache is
+        # regenerated when they change)
+        for name, expected in (("domain_tol", domain_tol), ("mesh_size", mesh_size)):
+            if expected is not None and not np.isclose(self.attrs[name], expected):
+                problems.append(f"{name} {self.attrs[name]} is not {expected}")
         if not self.attrs["default_tol_hits"] > 0:
             problems.append("no hits with the default tolerance (control)")
         if not self.attrs["max_outside_mesh_sizes"] <= max_outside:
@@ -128,8 +136,8 @@ class Run:
     """Outputs of a run on the evolving nodes (arrays ``(t, node)``); the
     diagnostics at output 0 are the right-hand side of the initial state"""
 
-    def __init__(self, name, grid):
-        self.name, self.grid = name, grid
+    def __init__(self, name, grid, AA=1.0):
+        self.name, self.grid, self.AA = name, grid, AA
         self.ev = grid.evolving
         self.V = grid.volume[self.ev]
         self.t = collect("t_array", path=name, info=False)
@@ -153,14 +161,14 @@ class Run:
         )
 
     def contents(self, weight=None):
-        """Total particles, thermal and kinetic energy (AA = 1) at each
+        """Total particles, thermal and kinetic energy at each
         output, optionally with another cell weight"""
         N, P, NV = self.get("Nh+"), self.get("Ph+"), self.get("NVh+") if self.has(
             "NVh+"
         ) else None
         out = {"N": self.tot(N, weight), "Eth": self.tot(1.5 * P, weight)}
         out["Ekin"] = (
-            self.tot(NV**2 / (2 * N), weight)
+            self.tot(NV**2 / (2 * self.AA * N), weight)
             if NV is not None
             else np.zeros_like(out["N"])
         )
@@ -221,25 +229,38 @@ def energy_terms(run):
                            of the total energy in the same units
     """
     N, NV = run.get("Nh+"), run.get("NVh+")
-    V = NV / N
+    AA = run.AA
+    V = NV / (AA * N)
     dN, dP, dNV = (run.get(f"ddt({s}h+)") for s in ("N", "P", "NV"))
     SN, SP, SNV = (run.get(f"S{s}h+") for s in ("N", "P", "NV"))
     Ec, Evg = run.get("Eh+_cond"), run.get("Eh+_VgradP")
     parts = {
         "conduction": Ec,
         "perp_thermal": 1.5 * SP - Ec,
-        "perp_kinetic": V * SNV - 0.5 * V**2 * SN,
+        "perp_kinetic": V * SNV - 0.5 * AA * V**2 * SN,
         "adv_N": dN - SN,
         "perp_N": SN,
         "adv_thermal": 1.5 * (dP - SP) - Evg,
-        "adv_kinetic": V * (dNV - SNV) + Evg - 0.5 * V**2 * (dN - SN),
+        "adv_kinetic": V * (dNV - SNV) + Evg - 0.5 * AA * V**2 * (dN - SN),
         "work": Evg,
-        "total": V * dNV - 0.5 * V**2 * dN + 1.5 * dP,
+        "total": V * dNV - 0.5 * AA * V**2 * dN + 1.5 * dP,
         "total_N": dN,
     }
     return {
         k: (run.tot(v), run.tot(np.abs(v))) for k, v in parts.items()
     }  # (sum V f, sum V |f|)
+
+
+def species_option(inputfile, option, section="h+"):
+    """Value of ``option`` in ``[section]`` of a BOUT.inp as a float"""
+    current = None
+    for line in Path(inputfile).read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if line.startswith("["):
+            current = line.strip("[]")
+        elif current == section and line.replace(" ", "").startswith(option + "="):
+            return float(line.split("=")[1])
+    raise ValueError(f"{option} not set in [{section}] of {inputfile}")
 
 
 def write_json(filename, data):

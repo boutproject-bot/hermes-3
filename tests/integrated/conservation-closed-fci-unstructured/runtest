@@ -81,11 +81,14 @@ from dommaschk_closed_utils import (
     grid_file,
     instantaneous_sums,
     run_hermes,
+    species_option,
 )
 
 CONTENT_TOL = 1e-10  # relative drift of the content over the run
 SUM_TOL = 1e-12  # instantaneous sums |sum V S| / sum V |S|
 MAX_OUTSIDE = 0.1  # end points outside the mesh [mesh sizes]
+DOMAIN_TOL = 0.05  # end-point tolerance the grid was made with
+MESH_SIZE = 8e-3
 MIN_MOVED = 1e-2  # fraction of the content that each term moves in the run
 MAX_STD_RATIO = 0.9  # profiles relax
 MIN_FLOOR = 0.1  # N and P stay above this
@@ -108,7 +111,7 @@ def violated(ok, message):
 
 # ------------------------------------------------------------------ grid
 grid = Grid(grid_file("8mm", 8))
-problems = grid.closedness_problems(MAX_OUTSIDE)
+problems = grid.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE)
 print(
     "grid:",
     grid.filename,
@@ -120,35 +123,42 @@ check(not problems, f"grid is closed {problems}")
 # Negative controls of the closedness check, on modified copies
 broken = copy.deepcopy(grid)
 broken.xt["forward"][5, 3] = -1.0  # an inner hit sentinel
-violated(not broken.closedness_problems(MAX_OUTSIDE), "a field-line hit is flagged")
+violated(not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE), "a field-line hit is flagged")
 broken = copy.deepcopy(grid)
 broken.cell_number["backward"].flat[0] = 7
 violated(
-    not broken.closedness_problems(MAX_OUTSIDE), "a parallel boundary cell is flagged"
+    not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE), "a parallel boundary cell is flagged"
 )
 broken = copy.deepcopy(grid)
 broken.leg_boundary_number["forward"].flat[0] = 7
 violated(
-    not broken.closedness_problems(MAX_OUTSIDE), "a parallel boundary leg is flagged"
+    not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE), "a parallel boundary leg is flagged"
 )
 broken = copy.deepcopy(grid)
 broken.wall_node[10, 2] = 1
-violated(not broken.closedness_problems(MAX_OUTSIDE), "a wall node is flagged")
+violated(not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE), "a wall node is flagged")
 broken = copy.deepcopy(grid)
 broken.attrs["default_tol_hits"] = 0
 violated(
-    not broken.closedness_problems(MAX_OUTSIDE),
+    not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE),
     "no hits in the default-tolerance control is flagged",
+)
+broken = copy.deepcopy(grid)
+broken.attrs["domain_tol"] = 0.5
+violated(
+    not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE),
+    "a grid made with another end-point tolerance is flagged",
 )
 broken = copy.deepcopy(grid)
 broken.attrs["max_outside_mesh_sizes"] = 0.5
 violated(
-    not broken.closedness_problems(MAX_OUTSIDE),
+    not broken.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, MESH_SIZE),
     "end points far outside the mesh are flagged",
 )
 
 # ------------------------------------------------------------------ runs
 INPUT = "data/BOUT.inp"
+AA = species_option(INPUT, "AA")
 RUNS = {
     "k2": "",
     "petscoperator": "conduction_method=petscoperator",
@@ -158,7 +168,7 @@ RUNS = {
 results = {}
 for name, options in RUNS.items():
     run_hermes(name, grid.filename, INPUT, options)
-    run = Run(name, grid)
+    run = Run(name, grid, AA)
     c = run.contents()
     sums = instantaneous_sums(run)
     moved = {}
