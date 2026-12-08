@@ -42,7 +42,7 @@ from zoidberg.field import Slab
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from unstructured_utils import evolving_nodes, wall_node
+from unstructured_utils import cell_volume, evolving_nodes, wall_node
 
 RC, LX, LZ, LY = 2.0, 1.0, 1.0, 2.0 * np.pi
 NX, NY, NZ = 16, 32, 8
@@ -139,8 +139,8 @@ def summary(path, unstructured):
 
     if unstructured:
         with netCDF4.Dataset(GRID_U) as g:
-            dV = np.asarray(g["dy"][:] * g["dagp_us_volume"][:])[:, :, 0]
             R = np.asarray(g["R"][:])[:, :, 0]
+        dV = cell_volume(GRID_U)
         # The wall nodes count with their (Dirichlet) values, so that both
         # grids average over the same volume; the padding (x guard cells,
         # wall_node == -1) does not count

@@ -60,7 +60,7 @@ from zoidberg.field import MagneticField
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from unstructured_utils import evolving_nodes, wall_nodes
+from unstructured_utils import cell_volume, evolving_nodes, wall_nodes
 
 R_IN, R_OUT, LZ, LY = 1.5, 2.5, 1.0, 2.0 * np.pi
 NK, NZ, NY = 8, 6, 16  # column steps from wall to wall, rows in Z, planes
@@ -256,8 +256,7 @@ def balances(evolving, forward, backward, maps):
 
     with netCDF4.Dataset(GRID) as grid:
         R = np.asarray(grid["R"][:])[:, :, 0]
-        dV = np.asarray(grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
-    dV = np.where(evolving, dV, 0.0)
+    dV = np.where(evolving, cell_volume(GRID), 0.0)
     # Hermes-3 normalises lengths (here those in g_22) to rho_s0
     with netCDF4.Dataset("data/BOUT.dmp.0.nc") as dump:
         rho_s0 = float(dump["rho_s0"][...])

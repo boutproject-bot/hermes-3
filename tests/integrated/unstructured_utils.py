@@ -58,6 +58,14 @@ def wall_nodes(gridfile):
     """Boolean (x, y) mask of the Dirichlet wall nodes of ``gridfile``, see
     :func:`wall_node`."""
     return wall_node(gridfile) > 0
+
+
+def cell_volume(gridfile):
+    """Physical cell volume ``dy * dagp_us_volume`` of each node of
+    ``gridfile`` as an (x, y) array, laid out as :func:`wall_node`."""
+    with netCDF4.Dataset(gridfile) as grid:
+        return np.asarray(grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
+
 XU, ZU = sp.symbols("xu zu")
 
 

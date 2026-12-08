@@ -11,13 +11,12 @@
 import sys
 from pathlib import Path
 
-import netCDF4
 import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from unstructured_utils import evolving_nodes
+from unstructured_utils import cell_volume, evolving_nodes
 
 shell("rm -f data/BOUT.dmp.*.nc")
 _, out = launch_safe("../../../hermes-3", nproc=1, pipe=True)
@@ -27,8 +26,7 @@ gridfile = (
     "../../../grids/fci_unstructured/US_slab_with_BC/US_slab_with_BC_256.fci.grid.nc"
 )
 evolving = evolving_nodes(gridfile)
-with netCDF4.Dataset(gridfile) as grid:
-    dV = (grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0][evolving]
+dV = cell_volume(gridfile)[evolving]
 
 
 def get(name):

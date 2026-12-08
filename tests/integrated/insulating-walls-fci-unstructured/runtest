@@ -13,7 +13,6 @@
 import sys
 from pathlib import Path
 
-import netCDF4
 import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
@@ -21,7 +20,7 @@ from zoidberg.field import Slab
 from zoidberg.unstructured import UnstructuredPoloidalGrid, make_unstructured_grid
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from unstructured_utils import evolving_nodes
+from unstructured_utils import cell_volume, evolving_nodes
 
 RC, LX, LZ, LY = 2.0, 1.0, 1.0, 2.0 * np.pi
 NX, NY, NZ = 16, 8, 8
@@ -85,8 +84,7 @@ def change(name):
         print(f"{name}: run failed\n{out}")
         sys.exit(1)
     evolving = evolving_nodes(grid)
-    with netCDF4.Dataset(grid) as g:
-        dV = np.asarray(g["dy"][:] * g["dagp_us_volume"][:])[:, :, 0][evolving]
+    dV = cell_volume(grid)[evolving]
     result = {}
     for var in ("Nh+", "Ph+"):
         f = collect(var, path=name, info=False, xguards=True, yguards=False)
