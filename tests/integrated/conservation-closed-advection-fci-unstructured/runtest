@@ -46,8 +46,8 @@
 #         dE/E0         -2.20e-3           -1.94e-3           -2.15e-3
 #         kinetic adv.  -2.00e-3           -1.70e-3           -2.00e-3
 #         thermal adv.  -1.99e-4           -2.36e-4           -1.45e-4
-#   short dE/E0         -1.59e-4           -8.47e-5           -1.67e-4
-#         dN/N0         +1.9e-6            +2.4e-6            -2.2e-6
+#   short dE/E0         -1.59e-4           -8.47e-5           (not run)
+#         dN/N0         +1.9e-6            +2.4e-6            (not run)
 #   particle defect at t = 0 (sum V f / sum V |f|): +2.7e-4, +3.6e-4, -1.4e-4
 #
 # The kinetic energy is about 1 % of the total, so dE is dominated by the
@@ -105,12 +105,15 @@ DOMAIN_TOL = 0.05  # end-point tolerance the grids were made with
 MIN_FLOOR = 0.1
 MAX_STD_RATIO = 0.9
 
-# Grids: (label, mesh size [mm], planes)
+# Grids: (label, mesh size [mm], planes, runs: full t = 5000, short t = 250).
+# The 5.66 mm grid has no short run (nothing asserted from it), to keep the
+# run time below the CI limit.
 GRIDS = {
-    "h8_ny8": ("8mm", 8, 8),
-    "h8_ny16": ("8mm", 8, 16),
-    "h5.66_ny8": ("5.66mm", 5.66, 8),
+    "h8_ny8": ("8mm", 8, 8, ("full", "short")),
+    "h8_ny16": ("8mm", 8, 16, ("full", "short")),
+    "h5.66_ny8": ("5.66mm", 5.66, 8, ("full",)),
 }
+RUN_OPTIONS = {"full": "", "short": "nout=5 timestep=50"}
 
 # Regression bounds, about 2.5 times the measured values (in brackets).
 # Full run (t = 5000), relative to the initial content, per grid:
@@ -123,12 +126,11 @@ FULL_BOUNDS = {
     "h8_ny16": dict(dN=3.5e-4, dE=5e-3, K=4.5e-3, T=6e-4),
     "h5.66_ny8": dict(dN=2e-4, dE=5e-3, K=5e-3, T=4e-4),
 }
-# Short run (t = 250): |dE|, dE < 0     (1.59e-4, 8.47e-5, 1.67e-4);
-# |dN| (1.9e-6, 2.4e-6, 2.2e-6; the sign changes: no convergence signal)
+# Short run (t = 250): |dE|, dE < 0     (1.59e-4, 8.47e-5);
+# |dN| (1.9e-6, 2.4e-6; the sign changes: no convergence signal)
 SHORT_BOUNDS = {
     "h8_ny8": dict(dE=4e-4, dN=6e-6),
     "h8_ny16": dict(dE=2.2e-4, dN=6e-6),
-    "h5.66_ny8": dict(dE=4e-4, dN=6e-6),
 }
 # Defects at t = 0 (sum V f / sum V |f| of the particle and thermal advection,
 # max 3.6e-4 and 4.8e-4) and the kinetic loss rate / E0 (5.9e-7, 3.0e-7)
@@ -420,7 +422,7 @@ def evaluate(results, work_mismatch, verbose=True):
 INPUT = "data/BOUT.inp"
 results = {}
 meta = {}
-for key, (label, h, ny) in GRIDS.items():
+for key, (label, h, ny, kinds) in GRIDS.items():
     grid = Grid(grid_file(label, ny))
     problems = grid.closedness_problems(MAX_OUTSIDE, DOMAIN_TOL, h * 1e-3)
     check(not problems, f"{key}: grid is closed {problems}")
@@ -430,9 +432,9 @@ for key, (label, h, ny) in GRIDS.items():
         "default_tol_hits": int(grid.attrs["default_tol_hits"]),
         "max_outside_mesh_sizes": float(grid.attrs["max_outside_mesh_sizes"]),
     }
-    for kind, options in (("full", ""), ("short", "nout=5 timestep=50")):
+    for kind in kinds:
         name = f"{key}_{kind}"
-        run_hermes(name, grid.filename, INPUT, options)
+        run_hermes(name, grid.filename, INPUT, RUN_OPTIONS[kind])
         results[name] = summarize(name, grid)
     if key == "h8_ny8":
         # Same N and P, zero flow, for the momentum side of the work exchange

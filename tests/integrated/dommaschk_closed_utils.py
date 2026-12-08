@@ -138,13 +138,17 @@ class Run:
 
     def __init__(self, name, grid, AA=1.0):
         self.name, self.grid, self.AA = name, grid, AA
+        self._cache = {}
         self.ev = grid.evolving
         self.V = grid.volume[self.ev]
         self.t = collect("t_array", path=name, info=False)
 
     def get(self, var):
-        f = collect(var, path=self.name, info=False, xguards=True, yguards=False)
-        return f[:, :, :, 0][:, self.ev]
+        """Variable on the evolving nodes (read once)"""
+        if var not in self._cache:
+            f = collect(var, path=self.name, info=False, xguards=True, yguards=False)
+            self._cache[var] = f[:, :, :, 0][:, self.ev]
+        return self._cache[var]
 
     def tot(self, f, weight=None):
         return np.sum(f * (self.V if weight is None else weight), axis=-1)
@@ -179,11 +183,8 @@ class Run:
         return out
 
     def has(self, var):
-        try:
-            collect(var, path=self.name, info=False, xguards=True, yguards=False)
-            return True
-        except Exception:
-            return False
+        with netCDF4.Dataset(f"{self.name}/BOUT.dmp.0.nc") as f:
+            return var in f.variables
 
 
 def drift(c):

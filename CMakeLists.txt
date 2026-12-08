@@ -593,6 +593,12 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     conservation-closed-advection-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
+  # Seven runs, about 4 min on a lightly loaded machine: more than the default
+  # limit of the CI job (a test property overrides ctest --timeout)
+  if(TEST conservation-closed-advection-fci-unstructured)
+    set_tests_properties(conservation-closed-advection-fci-unstructured
+                         PROPERTIES TIMEOUT 600)
+  endif()
   # Variant on a gmsh annulus with two curved Dirichlet walls
   hermes_add_integrated_test(
     2D-density-anomalous-fci-unstructured-annulus
