@@ -1,5 +1,14 @@
 # Basic turbulence on a wall-conforming TCV-X21 mesh (cell list)
 
+**Not ready to run (8 December 2026).** The curvature drive in `vorticity` on
+a cell list is wrong at this commit. It is taken from the compression of the
+E x B flow through the radial faces, which without the poloidal E x B flow is
+not the magnetic curvature: it has one sign all around the flux surface, and
+it drives an instability on both the low-field and the high-field side that
+reaches order one in 2 microseconds. The fix (the divergence of the
+diamagnetic current from the flux of curl(b/B) through each face, and E x B
+advection without that compression) is in progress.
+
 GOAT's mesh of TCV-X21 (3,555 cells in the poloidal plane, reaching the wall
 everywhere) stored as a list of cells with the `shiftedmap` parallel
 transform: FFTs in the toroidal angle z, neighbours along the field through
