@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+
+# Closed system without parallel advection, on a Dommaschk unstructured grid.
+#
+# Ions with parallel heat conduction and perpendicular anomalous diffusion of
+# density and pressure, no flow (the momentum is not evolved), no electrons,
+# no sheath, no sources (data/BOUT.inp). The grid is the region between two
+# traced flux surfaces with all nodes evolving, and no field line leaves the
+# domain (grids/fci_unstructured/US_dommaschk), so nothing can cross the
+# boundary and the totals of particles and energy are constant. This is exact
+# up to round-off for
+#
+# - the parallel heat conduction, both the support-operator method with
+#   flux-reconstructed half-divergences (petscoperatork2, the default) and the
+#   plain support operator (petscoperator): the volume-weighted column sums of
+#   the divergence vanish, whatever the conductivity;
+# - the perpendicular diffusion: antisymmetric face fluxes and no wall face;
+# - the time integration (linear invariants of a conservative right-hand side
+#   are kept by the BDF method and Newton-Krylov iterations without
+#   preconditioner).
+#
+# The conserved volume is V = dy * dagp_us_volume, not J dx dy dz (J is the
+# field-line length element sqrt(g_22), not a volume).
+#
+# Asserted, with margins of 400 (instantaneous sums) and 1e4 (content) over
+# the measured round-off (see below):
+# - the grid is closed (no field-line hit, no parallel boundary cell or leg, no
+#   wall node, hits with the default end-point tolerance (control), end
+#   points outside the mesh within 0.1 mesh sizes);
+# - the content of particles and thermal energy changes by <= 1e-10
+#   (relative) over the run, with conduction_method = petscoperatork2 and
+#   petscoperator;
+# - the instantaneous sums |sum V S| / sum V |S| of conduction, perpendicular
+#   particle and energy diffusion are <= 1e-12 at every output;
+# - each term acts (moved fraction of the content), the profiles relax and
+#   density and pressure stay far from their floors (so that no floor creates
+#   or destroys anything).
+#
+# Negative controls (each must violate the assertion it controls; the test
+# fails if one does not):
+# - the grid checks flag a grid copy with a field-line hit, a boundary cell, a
+#   wall node, no hits in the default-tolerance control, or end points too far
+#   outside the mesh;
+# - conduction_method = original (not conservative on this grid) violates the
+#   round-off assertions;
+# - weights J V instead of V violate the content assertion.
+#
+# Measured (8 mm mesh, 8 planes; relative; K2 / petscoperator): content drift
+# of particles 7.9e-15 / 1.0e-14, of thermal energy 7.1e-15 / 5.9e-15;
+# instantaneous sums at most 2.5e-15; moved fractions of the content at least
+# 4.7e-2; std of N and P at the end 0.75 and 0.69 of the initial values; min N
+# 0.33, min P 0.15. Negative controls: conduction_method = original gives an
+# instantaneous conduction sum of 1.7e-3 and a thermal energy drift of 2.2e-5;
+# weights J V give drifts of 5.8e-5 (particles) and 6.0e-4 (energy).
+#
+# Other terms that could cross the boundary or create or destroy particles or
+# energy, and why they are absent (none is exercised here):
+# - sheath, recycling, neutrals, electrons, sources: not in the components;
+# - ExB advection and the potential terms: there is no potential field;
+# - parallel boundary conditions: there are no boundary points (asserted);
+# - FV::Div_par_fvv_heating is evaluated for the diagnostics when diagnose =
+#   true (output Eh+_nvh) but not added to the pressure; it is not used;
+# - density and pressure floors: only act below about 1e-7 (asserted: N and P
+#   stay above 0.1);
+# - the interpolation weights of the field-line maps are not positive (and
+#   some coverage deficits of K2 are up to 9% of a cell near the boundary):
+#   these affect the accuracy next to the boundary, not the conservation, and
+#   no positivity argument is made from them.
+
+import copy
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from dommaschk_closed_utils import (
+    Grid,
+    Run,
+    drift,
+    grid_file,
+    instantaneous_sums,
+    run_hermes,
+)
+
+CONTENT_TOL = 1e-10  # relative drift of the content over the run
+SUM_TOL = 1e-12  # instantaneous sums |sum V S| / sum V |S|
+MAX_OUTSIDE = 0.1  # end points outside the mesh [mesh sizes]
+MIN_MOVED = 1e-2  # fraction of the content that each term moves in the run
+MAX_STD_RATIO = 0.9  # profiles relax
+MIN_FLOOR = 0.1  # N and P stay above this
+
+failures = []
+
+
+def check(ok, message):
+    print(("ok   " if ok else "FAIL ") + message)
+    if not ok:
+        failures.append(message)
+
+
+def violated(ok, message):
+    """Negative control: the assertion ``ok`` must not hold"""
+    print(("ok   " if not ok else "FAIL ") + "negative control: " + message)
+    if ok:
+        failures.append("negative control did not fail: " + message)
+
+
+# ------------------------------------------------------------------ grid
+grid = Grid(grid_file("8mm", 8))
+problems = grid.closedness_problems(MAX_OUTSIDE)
+print(
+    "grid:",
+    grid.filename,
+    f"default-tolerance hits {grid.attrs['default_tol_hits']},",
+    f"max distance outside {grid.attrs['max_outside_mesh_sizes']:.3f} mesh sizes",
+)
+check(not problems, f"grid is closed {problems}")
+
+# Negative controls of the closedness check, on modified copies
+broken = copy.deepcopy(grid)
+broken.xt["forward"][5, 3] = -1.0  # an inner hit sentinel
+violated(not broken.closedness_problems(MAX_OUTSIDE), "a field-line hit is flagged")
+broken = copy.deepcopy(grid)
+broken.cell_number["backward"].flat[0] = 7
+violated(
+    not broken.closedness_problems(MAX_OUTSIDE), "a parallel boundary cell is flagged"
+)
+broken = copy.deepcopy(grid)
+broken.leg_boundary_number["forward"].flat[0] = 7
+violated(
+    not broken.closedness_problems(MAX_OUTSIDE), "a parallel boundary leg is flagged"
+)
+broken = copy.deepcopy(grid)
+broken.wall_node[10, 2] = 1
+violated(not broken.closedness_problems(MAX_OUTSIDE), "a wall node is flagged")
+broken = copy.deepcopy(grid)
+broken.attrs["default_tol_hits"] = 0
+violated(
+    not broken.closedness_problems(MAX_OUTSIDE),
+    "no hits in the default-tolerance control is flagged",
+)
+broken = copy.deepcopy(grid)
+broken.attrs["max_outside_mesh_sizes"] = 0.5
+violated(
+    not broken.closedness_problems(MAX_OUTSIDE),
+    "end points far outside the mesh are flagged",
+)
+
+# ------------------------------------------------------------------ runs
+INPUT = "data/BOUT.inp"
+RUNS = {
+    "k2": "",
+    "petscoperator": "conduction_method=petscoperator",
+    # Negative control: not conservative
+    "original": "conduction_method=original nout=4",
+}
+results = {}
+for name, options in RUNS.items():
+    run_hermes(name, grid.filename, INPUT, options)
+    run = Run(name, grid)
+    c = run.contents()
+    sums = instantaneous_sums(run)
+    moved = {}
+    for label, f in (
+        ("conduction", run.get("Eh+_cond")),
+        ("perp_N", run.get("SNh+")),
+        ("perp_E", 1.5 * run.get("SPh+") - run.get("Eh+_cond")),
+    ):
+        moved[label] = float(
+            run.cumulative(run.tot(np.abs(f)))[-1] / c["E" if label != "perp_N" else "N"][0]
+        )
+    results[name] = dict(
+        run=run,
+        drift_N=drift(c["N"]),
+        drift_Eth=drift(c["Eth"]),
+        sums=sums,
+        moved=moved,
+        c=c,
+        # Negative control: weights J V instead of V
+        drift_N_J=drift(run.contents(grid.length[grid.evolving] * run.V)["N"]),
+        drift_E_J=drift(run.contents(grid.length[grid.evolving] * run.V)["Eth"]),
+    )
+    print(
+        f"{name}: drift N {results[name]['drift_N']:.2e}, thermal energy "
+        f"{results[name]['drift_Eth']:.2e}; instantaneous sums "
+        + ", ".join(f"{k} {v:.1e}" for k, v in sums.items())
+        + "; moved fraction "
+        + ", ".join(f"{k} {v:.2e}" for k, v in moved.items())
+    )
+
+
+def roundoff(r):
+    return (
+        r["drift_N"] <= CONTENT_TOL
+        and r["drift_Eth"] <= CONTENT_TOL
+        and max(r["sums"].values()) <= SUM_TOL
+    )
+
+
+for name in ("k2", "petscoperator"):
+    r = results[name]
+    check(r["drift_N"] <= CONTENT_TOL, f"{name}: particles conserved ({r['drift_N']:.1e})")
+    check(
+        r["drift_Eth"] <= CONTENT_TOL,
+        f"{name}: thermal energy conserved ({r['drift_Eth']:.1e})",
+    )
+    for term, value in r["sums"].items():
+        check(value <= SUM_TOL, f"{name}: instantaneous sum of {term} ({value:.1e})")
+    for term, value in r["moved"].items():
+        check(value >= MIN_MOVED, f"{name}: {term} acts (moved fraction {value:.1e})")
+    check(
+        r["c"]["stdN"] <= MAX_STD_RATIO and r["c"]["stdP"] <= MAX_STD_RATIO,
+        f"{name}: profiles relax (std ratio N {r['c']['stdN']:.2f}, P {r['c']['stdP']:.2f})",
+    )
+    check(
+        min(r["c"]["minN"], r["c"]["minP"]) >= MIN_FLOOR,
+        f"{name}: far from the floors (min N {r['c']['minN']:.2f}, min P {r['c']['minP']:.2f})",
+    )
+
+# Negative controls of the round-off assertions
+orig = results["original"]
+violated(
+    roundoff(orig),
+    f"conduction_method = original is not conservative (sum of conduction "
+    f"{orig['sums']['conduction']:.1e}, thermal energy drift {orig['drift_Eth']:.1e})",
+)
+violated(
+    orig["sums"]["conduction"] <= SUM_TOL,
+    "original conduction violates the instantaneous-sum assertion",
+)
+k2 = results["k2"]
+violated(
+    k2["drift_N_J"] <= CONTENT_TOL and k2["drift_E_J"] <= CONTENT_TOL,
+    f"weights J V instead of V (particles {k2['drift_N_J']:.1e}, "
+    f"thermal energy {k2['drift_E_J']:.1e})",
+)
+
+if failures:
+    print(f" => Test failed: {len(failures)} failures")
+    sys.exit(1)
+print(" => Test passed")
