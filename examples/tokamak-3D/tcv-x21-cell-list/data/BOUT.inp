@@ -15,7 +15,7 @@ MZ = 81
 zperiod = 5
 
 [mesh]
-file = "tcvx21_goat_map_v6_turb.grd.nc"
+file = "tcvx21_goat_map_v7_turb.grd.nc"
 extrapolate_y = false
 
 [mesh:paralleltransform]
@@ -27,6 +27,7 @@ N_init = field3d
 Pi_init = field3d
 Pe_init = field3d
 NV_init = field3d
+Vort_init = field3d
 
 [solver]
 type = pvode
@@ -55,7 +56,7 @@ phi_dissipation = false
 phi_sheath_dissipation = false
 damp_core_vorticity = false
 phi_boundary_relax = false
-diagnose = true
+diagnose = false
 
 [sheath_boundary_fci]
 bohm_smoothing = 0
@@ -72,7 +73,7 @@ fci_reconstruct = true
 AA = 1/1836
 charge = -1
 thermal_conduction = true
-diagnose = true
+diagnose = false
 
 [Ne]
 function = gridvar:N_init * (1 + 1e-3 * mixmode(z))
@@ -95,7 +96,7 @@ fci_reconstruct = true
 AA = 2
 charge = 1
 thermal_conduction = true
-diagnose = true
+diagnose = false
 
 [Pd+]
 function = gridvar:Pi_init
@@ -107,7 +108,8 @@ function = gridvar:NV_init
 bndry_all = neumann
 
 [Vort]
-function = 0
+# Div(A / B^2 Grad_perp phi) for phi = 2.8 Te of the starting state
+function = gridvar:Vort_init
 bndry_all = neumann
 
 [braginskii_collisions]

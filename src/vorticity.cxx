@@ -236,6 +236,12 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
           "phi_dissipation, phi_sheath_dissipation, damp_core_vorticity and "
           "phi_boundary_relax, and keep exb_advection_simplified");
     }
+    if (diamagnetic and not mesh->sourceHasVar("curl_z")) {
+      throw BoutException(
+          "vorticity on a list of cells (shiftedmap): the diamagnetic current needs the "
+          "flux of curl(b / B) through the faces in the grid file (xmap_inner_curl, "
+          "..., curl_z)");
+    }
     // The cells stored for the core boundary hold the potential on it
     mesh->get(list_boundary, "xmap_boundary", 0.0);
     phiSolver->setInnerBoundaryFlags(INVERT_SET);
@@ -355,9 +361,11 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
   Jdia.covariant = Curlb_B.covariant;
 
   if (cell_list) {
-    // b x Grad(P) / B is the diamagnetic current and b x Grad(phi) / B the
-    // E x B velocity: on a list of cells their divergences are flows through
-    // the faces, with the same coefficients as the E x B advection
+    // The divergence of the diamagnetic current b x Grad(P) / B is
+    // curl(b / B) . Grad(P), and that of the E x B velocity
+    // curl(b / B) . Grad(phi). On a list of cells BOUT++ takes both from the
+    // flux of curl(b / B) through the faces: its E x B operator with a
+    // uniform density returns just that term
     const Field3D one{1.0, mesh};
     const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, false, false);
     Field3D P_total{0.0, mesh};

@@ -2,11 +2,11 @@
 """The vorticity equation on a list of cells of any shape (shiftedmap).
 
 On such a list the vorticity component solves for the potential with
-BOUT++'s Laplacian for lists of cells, and takes the E x B advection, the
-divergence of the diamagnetic current b x Grad(P) / B and the compression
-of the E x B flow from the flow through the faces (the compression is the
-curvature). Checked here in Hermes-3's units, on 1 and 2 processors, against
-numpy from the coefficients of the grid file:
+BOUT++'s Laplacian for lists of cells, takes the E x B advection from the
+flow through the faces, and the divergence of the diamagnetic current
+b x Grad(P) / B and the compression of the E x B flow from the flux of
+curl(b / B) through the faces. Checked here in Hermes-3's units, on 1 and 2
+processors, against numpy from the coefficients of the grid file:
 
 1. the potential: its mean in z satisfies Div(A / B^2 Grad_perp phi) = Vort
    with the potential on the core boundary held at
@@ -88,6 +88,10 @@ def write_faces(path):
     v["us_face_Bp"] = 0.2 + 0.3 * rng.random(len(faces))
     angle = 2 * np.pi * rng.random(nall)
     v["us_bR"], v["us_bZ"] = 0.1 * np.cos(angle), 0.1 * np.sin(angle)
+    # Flux of curl(b / B) through each face from L to R; none through a wall
+    v["us_face_curl"] = np.where(
+        v["us_face_kind"] == 2, 0.0, 0.02 * (rng.random(len(faces)) - 0.5)
+    )
     with Dataset(path, "w") as d:
         d.createDimension("us_cell", nall)
         d.createDimension("us_face", len(faces))
@@ -100,7 +104,10 @@ def write_faces(path):
 
 def exb_advection(flat, ncolumns, n, phi, boundary):
     """Div(n b x Grad(phi) / B) for fields [cell, z] that hold the boundary
-    cells too, in the units of the grid file's coefficients and volumes"""
+    cells too, in the units of the grid file's coefficients and volumes:
+    advection by the flows through the faces, without their compression,
+    plus n curl(b / B) . Grad(phi) from the flux of curl(b / B) through the
+    faces and curl_z through the z faces"""
     k = np.arange(NZ // 2 + 1)
 
     def above(f):
@@ -111,6 +118,9 @@ def exb_advection(flat, ncolumns, n, phi, boundary):
 
     own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
     out, up, down = np.zeros(n.shape), np.zeros(n.shape), np.zeros(n.shape)
+    volume_out = np.zeros(n.shape)
+    dz = 2 * np.pi / NZ
+    curvature = flat["curl_z"][:, None] * (own_up - own_down)
     for kind, name in (
         ("xmap", "inner"),
         ("xmap", "outer"),
@@ -132,10 +142,14 @@ def exb_advection(flat, ncolumns, n, phi, boundary):
         face_down = 0.25 * (phi + below(phi) + phi_s + below(phi_s))
         flow = coef * (face_up - face_down)
         out += flow * np.where(flow > 0, n, n_s)
+        volume_out += flow
         up -= coef * (face_up - own_up)
         down -= coef * (face_down - own_down)
+        flux = np.where(has, flat[f"xmap_{name}_curl"], 0.0)[:, None]
+        curvature += dz * flux * 0.5 * (phi + phi_s)
     out += up * np.where(up > 0, n, above(n)) - down * np.where(down > 0, below(n), n)
-    return out / (flat["J"] * 2 * np.pi / NZ)[:, None]
+    out += n * (curvature - (volume_out + up - down))
+    return out / (flat["J"] * dz)[:, None]
 
 
 write_faces("faces.nc")
@@ -150,8 +164,8 @@ with Dataset("faces_map.nc") as d:
         for var in d.variables
         if d[var].ndim == 2
     }
-if "xmap_inner_exb" not in flat:
-    print("zoidberg.shiftedmap.recast_faces has no E x B coefficients: skipped")
+if "xmap_inner_exb" not in flat or "curl_z" not in flat:
+    print("zoidberg.shiftedmap.recast_faces has no E x B or curl coefficients: skipped")
     sys.exit(77)
 
 # Fields of the input file: amplitudes and phases that differ in each cell.

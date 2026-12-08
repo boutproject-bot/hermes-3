@@ -1,13 +1,12 @@
 # Basic turbulence on a wall-conforming TCV-X21 mesh (cell list)
 
-**Not ready to run (8 December 2026).** The curvature drive in `vorticity` on
-a cell list is wrong at this commit. It is taken from the compression of the
-E x B flow through the radial faces, which without the poloidal E x B flow is
-not the magnetic curvature: it has one sign all around the flux surface, and
-it drives an instability on both the low-field and the high-field side that
-reaches order one in 2 microseconds. The fix (the divergence of the
-diamagnetic current from the flux of curl(b/B) through each face, and E x B
-advection without that compression) is in progress.
+**Status (8 December 2026): runs, but no turbulence has been seen yet.**
+An earlier commit took the curvature drive from the compression of the
+E x B flow through the radial faces, which is not the magnetic curvature.
+It now comes from the flux of curl(b / B) through the faces, which the grid
+file must have (`xmap_inner_curl`, ..., `curl_z`; the grid file below does).
+With it the starting perturbation no longer blows up. Whether interchange
+modes grow on the low-field side is being checked in a local run.
 
 GOAT's mesh of TCV-X21 (3,555 cells in the poloidal plane, reaching the wall
 everywhere) stored as a list of cells with the `shiftedmap` parallel
@@ -26,14 +25,15 @@ maps with a shift in z, neighbours across the field through the faces.
   Braginskii collisions, friction, heat exchange and conduction.
 - `vorticity` on a cell list has: the potential solve (one sparse solve per
   toroidal mode), E x B advection, the divergence of the diamagnetic current
-  (the curvature drive), and the parallel current. The potential on the core
+  (the curvature drive, from the flux of curl(b / B) through the faces), and
+  the parallel current. The potential on the core
   boundary is held at 2.8 T_e (mean in z).
 - One fifth of the torus (`zperiod = 5`), `MZ = 81`.
 
 ## What it does not have, compared with `examples/tokamak-3D/tcv-x21`
 
-- Poloidal E x B flows and the geodesic part of the curvature (the E x B
-  flow here is the part from variation in z, as in the x-z bracket).
+- Poloidal E x B flows (the E x B advection here is the part from
+  variation in z, as in the x-z bracket). The curvature terms are complete.
 - `polarisation_drift`, `diamagnetic_drift`, `classical_diffusion`,
   perpendicular ion viscosity, and the dissipation options of `vorticity`
   (`phi_dissipation`, `vort_dissipation`, `phi_sheath_dissipation`,
@@ -69,7 +69,7 @@ PETSc needs nothing beyond its own sequential LU. One thread per MPI rank
 
 ## Run
 
-The grid file `tcvx21_goat_map_v6_turb.grd.nc` is not in the repository (it is
+The grid file `tcvx21_goat_map_v7_turb.grd.nc` is not in the repository (it is
 made with `zoidberg.shiftedmap.recast_faces` from a GOAT mesh, plus the
 initial state). Put it next to the `data` directory and run
 from there:
