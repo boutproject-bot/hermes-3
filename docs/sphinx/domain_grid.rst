@@ -177,13 +177,22 @@ energy sources.
 Components and options that use structured index-space stencils, boundary
 loops or Laplacian inversions stop with an error on unstructured grids: the
 components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
-``electromagnetic``, ``polarisation_drift``, ``diamagnetic_drift``,
-``classical_diffusion`` and ``neutral_mixed``; the species options
+``electromagnetic``, ``polarisation_drift``, ``diamagnetic_drift`` and
+``classical_diffusion``; the species options
 ``low_n_diffuse_perp``, ``low_p_diffuse_perp``, ``low_T_diffuse_perp``,
 ``hyper_z`` and ``hyper_z_T``; ``neumann_boundary_average_z`` (in the ``N<species>``,
 ``P<species>`` or ``E<species>`` sections);
-``braginskii_ion_viscosity:perpendicular``; and the recycling options
-``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
+``braginskii_ion_viscosity:perpendicular``; the recycling options
+``sol_recycle``, ``pfr_recycle`` and ``neutral_pump``;
+the ``neutral_mixed`` options ``nonorthogonal_operators`` and
+``precondition``; and the ``neutral_boundary`` options
+``neutral_boundary_sol`` and ``neutral_boundary_pfr``. ``neutral_mixed``
+itself runs: its perpendicular terms use the grid file's operator, its flux
+limiters the cell-averaged gradient from that operator's flux vector, and
+its target conditions (and those of ``neutral_boundary``) set the parallel
+slices at the parallel boundaries. Target recycling (``target_recycle``)
+returns the ion flux through each target face, with the face area of the
+FCI metric, as neutrals in the cell next to the target.
 ExB advection is not implemented: if the potential is set
 (``sheath_boundary_fci`` with ``always_set_phi = true``) it gives a warning
 and the ExB flow is zero. Jacobian colouring (e.g. ``solver:type = beuler``
