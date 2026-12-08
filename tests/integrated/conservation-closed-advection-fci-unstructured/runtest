@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+
+# Closed system with parallel advection, on a Dommaschk unstructured grid:
+# the advective non-conservation of the FCI scheme, as regression bounds and
+# as a benchmark for better parallel advection schemes.
+#
+# Same closed domain as conservation-closed-fci-unstructured (the region
+# between two traced flux surfaces, no wall, no field line leaving it; ions
+# with parallel heat conduction, perpendicular anomalous diffusion, no
+# sheath, no sources), now with the parallel flow evolved (data/BOUT.inp:
+# initial parallel flow up to Mach 0.4). Conduction and perpendicular diffusion
+# stay conservative to round-off. The parallel advection of density, pressure
+# and momentum on FCI grids is not exactly conservative: the flux through the
+# y-face between two planes is computed from the two sides with different
+# interpolations, so the sum over cells does not telescope (Div_par_mod, the
+# Lax flux of Div_par_mod and Div_par_fvv, and the momentum advection in
+# non-flux form). The test measures the particle and energy drift per term,
+# prints a table, writes it to conservation_advection_baseline.json, and
+# asserts only bounds. It is meant to be run again with a better scheme, and
+# the bounds below to be tightened then.
+#
+# Conserved quantities: N = sum V N and E = sum V (3/2 P + NV^2 / (2 N)) with
+# V = dy * dagp_us_volume (not J dx dy dz). The terms of the energy rate are
+# separated from the diagnostics of one run (see dommaschk_closed_utils.
+# energy_terms; the diagnostics at output 0 are the right-hand side of the
+# initial state and are used):
+#   conduction, perpendicular thermal and kinetic diffusion: exact
+#   particle advection:  ddt(N) - SN
+#   thermal advection:   3/2 (ddt(P) - SP) - V Grad_par(P)
+#   kinetic advection:   V (ddt(NV) - SNV) + V Grad_par(P) - V^2 (ddt(N) - SN)/2
+# where V Grad_par(P) is the work exchange: it appears with opposite sign in
+# the kinetic equation (momentum equation) and the thermal equation and cancels
+# pointwise (p_div_v = false). It is in neither advective part, and what is
+# left of the thermal part must be small against it (asserted).
+#
+# Baseline of this implementation (Hermes-3 with the Lax flux dissipation of
+# Div_par_mod and Div_par_fvv, without the viscous heating that would return
+# the kinetic energy dissipated by the Lax flux, which is refused on FCI
+# grids). Relative to the initial content; the full run ends at t = 5000
+# (5.2e-5 s), the short run at t = 250:
+#
+#                    h 8 mm, 8 planes   8 mm, 16 planes   5.66 mm, 8 planes
+#   full  dN/N0         -1.13e-4           -1.37e-4           -8.2e-5
+#         dE/E0         -2.20e-3           -1.94e-3           -2.15e-3
+#         kinetic adv.  -2.00e-3           -1.70e-3           -2.00e-3
+#         thermal adv.  -1.99e-4           -2.36e-4           -1.45e-4
+#   short dE/E0         -1.59e-4           -8.47e-5           -1.67e-4
+#         dN/N0         +1.9e-6            +2.4e-6            -2.2e-6
+#   particle defect at t = 0 (sum V f / sum V |f|): +2.7e-4, +3.6e-4, -1.4e-4
+#
+# The kinetic energy is about 1 % of the total, so dE is dominated by the
+# thermal energy; the kinetic loss is shown separately. The budget closes to
+# 0.15 % (energy) and 0.54 % (particles) at most. The mechanisms:
+#
+# - Energy: dominated by the loss of kinetic energy to the Lax penalty of the
+#   momentum advection, which is first order in the plane spacing dy and not
+#   returned as heat. In the short run it halves with dy (asserted); in the
+#   long run the loss saturates, so refining dy hardly helps.
+# - Particles: the drift is small (about 1e-4 of the particles at the end
+#   time) and bounded; it decreases with the mesh size at fixed plane spacing
+#   (asserted for h = 8 and 5.66 mm) but it does not converge to zero: it has
+#   a part that does not go to zero with refinement, from the area of the
+#   y-faces of the flux tubes (a ratio of |B| and B_y along the field line,
+#   estimated 1e-5 to 3e-5 of the particles at the end time), and it is not
+#   shown to decrease with dy. The particle loss rate is still growing at the
+#   end time: the bound holds for this end time only.
+#
+# Thus only regression bounds are asserted for the advective drifts (about
+# 2.5 times the values measured on this implementation); a better scheme
+# should tighten them.
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from dommaschk_closed_utils import (
+    Grid,
+    Run,
+    energy_terms,
+    grid_file,
+    instantaneous_sums,
+    run_hermes,
+)
+
+SUM_TOL = 1e-12  # round-off of the non-advective terms
+INTEGRATED_TOL = 1e-12  # their time integrals relative to the content
+CLOSURE_E = 0.01  # budget closure of the energy (measured at most 0.15 %)
+CLOSURE_N = 0.02  # and of the particles (at most 0.54 %)
+PARTS_TOL = 1e-12  # the parts add up to the total rate
+WORK_CANCELLATION = 0.04  # |thermal advection| / |work exchange|, measured 0.013
+MAX_OUTSIDE = 0.1
+MIN_FLOOR = 0.1
+MAX_STD_RATIO = 0.9
+
+# Grids: (label, mesh size [mm], planes)
+GRIDS = {
+    "h8_ny8": ("8mm", 8, 8),
+    "h8_ny16": ("8mm", 8, 16),
+    "h5.66_ny8": ("5.66mm", 5.66, 8),
+}
+
+# Regression bounds, about 2.5 times the measured values (in brackets).
+# Full run (t = 5000), relative to the initial content, per grid:
+#   |dN|  particles                      (1.13e-4, 1.37e-4, 8.2e-5)
+#   |dE|  total energy, dE < 0           (2.20e-3, 1.94e-3, 2.15e-3)
+#   |K|   kinetic advection, K < 0       (2.00e-3, 1.70e-3, 2.00e-3)
+#   |T|   thermal advection              (1.99e-4, 2.36e-4, 1.45e-4)
+FULL_BOUNDS = {
+    "h8_ny8": dict(dN=3e-4, dE=5e-3, K=5e-3, T=5e-4),
+    "h8_ny16": dict(dN=3.5e-4, dE=5e-3, K=4.5e-3, T=6e-4),
+    "h5.66_ny8": dict(dN=2e-4, dE=5e-3, K=5e-3, T=4e-4),
+}
+# Short run (t = 250): |dE|, dE < 0     (1.59e-4, 8.47e-5, 1.67e-4);
+# |dN| (1.9e-6, 2.4e-6, 2.2e-6; the sign changes: no convergence signal)
+SHORT_BOUNDS = {
+    "h8_ny8": dict(dE=4e-4, dN=6e-6),
+    "h8_ny16": dict(dE=2.2e-4, dN=6e-6),
+    "h5.66_ny8": dict(dE=4e-4, dN=6e-6),
+}
+# Defects at t = 0 (sum V f / sum V |f| of the particle and thermal advection,
+# max 3.6e-4 and 4.8e-4) and the kinetic loss rate / E0 (5.9e-7, 3.0e-7)
+DEFECT_N_T0 = 1e-3
+DEFECT_T_T0 = 1.5e-3
+RATE_K_T0 = 1.5e-6
+# Order checks: ratios (measured 1.38, 1.88, 1.96)
+RATIO_H = 1.2  # |dN| at 8 mm / at 5.66 mm, full run, ny 8
+RATIO_DY = 1.6  # |dE| at ny 8 / ny 16, short run, 8 mm
+RATIO_DY_T0 = 1.6  # kinetic loss rate at t = 0, ny 8 / ny 16
+
+failures = []
+
+
+def check(ok, message, record=None, verbose=True):
+    if verbose:
+        print(("ok   " if ok else "FAIL ") + message)
+    if not ok:
+        (failures if record is None else record).append(message)
+
+
+def summarize(name, grid):
+    """Measured numbers of one run"""
+    run = Run(name, grid)
+    c = run.contents()
+    terms = energy_terms(run)
+    N0, E0 = c["N"][0], c["E"][0]
+    out = {
+        "t_end": float(run.t[-1]),
+        "dN": float((c["N"][-1] - N0) / N0),
+        "dE": float((c["E"][-1] - E0) / E0),
+        "dEth": float((c["Eth"][-1] - c["Eth"][0]) / E0),
+        "dEkin": float((c["Ekin"][-1] - c["Ekin"][0]) / E0),
+        "kinetic_share": float(c["Ekin"][0] / E0),
+        "min_N": c["minN"],
+        "min_P": c["minP"],
+        "std_N": float(c["stdN"]),
+        "std_P": float(c["stdP"]),
+    }
+    # Time integrals of the terms, relative to the initial content
+    integral = {}
+    for key, norm in (
+        ("conduction", E0),
+        ("perp_thermal", E0),
+        ("perp_kinetic", E0),
+        ("adv_thermal", E0),
+        ("adv_kinetic", E0),
+        ("work", E0),
+        ("adv_N", N0),
+        ("perp_N", N0),
+    ):
+        total, absolute = terms[key]
+        integral[key] = float(run.cumulative(total)[-1] / norm)
+        integral[key + "_moved"] = float(run.cumulative(absolute)[-1] / norm)
+    out["integral"] = integral
+    # Instantaneous relative sum (sum V f / sum V |f|) at output 0 and the end
+    for key in ("adv_N", "adv_thermal", "adv_kinetic"):
+        total, absolute = terms[key]
+        out[f"defect_{key}_t0"] = float(total[0] / absolute[0])
+        out[f"defect_{key}_end"] = float(total[-1] / absolute[-1])
+    # Rates at t = 0 relative to the initial content [1/time unit]
+    out["rate_adv_kinetic_t0"] = float(terms["adv_kinetic"][0][0] / E0)
+    out["rate_adv_N_t0"] = float(terms["adv_N"][0][0] / N0)
+    # Closure: the budget of the total energy and particles
+    out["closure_E"] = float(
+        abs(run.cumulative(terms["total"][0])[-1] - (c["E"][-1] - E0))
+        / abs(c["E"][-1] - E0)
+    )
+    out["closure_N"] = float(
+        abs(run.cumulative(terms["total_N"][0])[-1] - (c["N"][-1] - N0))
+        / abs(c["N"][-1] - N0)
+    )
+    # The parts add up to the total rate at every output
+    parts = sum(
+        terms[k][0]
+        for k in (
+            "conduction",
+            "perp_thermal",
+            "perp_kinetic",
+            "adv_thermal",
+            "adv_kinetic",
+        )
+    )
+    out["parts_residual"] = float(
+        np.max(np.abs(parts - terms["total"][0])) / np.max(terms["total"][1])
+    )
+    # Round-off of the non-advective terms
+    out["roundoff"] = instantaneous_sums(run)
+    # The thermal advection without the work term is small against the work
+    out["work_cancellation"] = float(
+        np.max(np.abs(terms["adv_thermal"][0][1:])) / np.max(terms["work"][1][1:])
+    )
+    return out
+
+
+def table(results):
+    print()
+    print(
+        f"{'run':<22}{'dN/N0':>10}{'dE/E0':>10}{'dEth/E0':>10}{'dEkin/E0':>10}"
+        f"{'t0 adv_N':>10}{'t0 adv_E':>10}{'close E%':>10}{'close N%':>10}"
+    )
+    for name, r in results.items():
+        print(
+            f"{name:<22}{r['dN']:>10.2e}{r['dE']:>10.2e}{r['dEth']:>10.2e}"
+            f"{r['dEkin']:>10.2e}{r['defect_adv_N_t0']:>10.1e}"
+            f"{r['defect_adv_kinetic_t0']:>10.1e}{100 * r['closure_E']:>10.2f}"
+            f"{100 * r['closure_N']:>10.2f}"
+        )
+    print()
+    print(f"{'run':<22}" + "".join(f"{k:>14}" for k in TERM_KEYS))
+    for name, r in results.items():
+        print(
+            f"{name:<22}"
+            + "".join(f"{r['integral'][k]:>14.2e}" for k in TERM_KEYS)
+        )
+    print("(time integrals of the terms, relative to the initial content: "
+          "energy, particles for adv_N and perp_N)")
+    print()
+
+
+TERM_KEYS = (
+    "adv_N",
+    "perp_N",
+    "adv_thermal",
+    "adv_kinetic",
+    "work",
+    "conduction",
+    "perp_thermal",
+    "perp_kinetic",
+)
+
+def evaluate(results, verbose=True):
+    """All assertions on the measured numbers; returns the failures"""
+    bad = []
+
+    def chk(ok, message):
+        check(ok, message, bad, verbose)
+
+    for name, r in results.items():
+        key, kind = name.rsplit("_", 1)
+        # Non-advective terms: round-off, in the same run as the advection
+        for term, value in r["roundoff"].items():
+            if term == "perp_NV":
+                continue  # conservative in the continuum only (not asserted)
+            chk(value <= SUM_TOL, f"{name}: instantaneous sum of {term} ({value:.1e})")
+        for term in ("conduction", "perp_thermal", "perp_N"):
+            value = abs(r["integral"][term])
+            chk(value <= INTEGRATED_TOL, f"{name}: integrated {term} ({value:.1e})")
+        # The decomposition is complete and closes the budget
+        chk(r["parts_residual"] <= PARTS_TOL, f"{name}: parts add up")
+        chk(
+            r["closure_E"] <= CLOSURE_E,
+            f"{name}: energy budget closes ({100 * r['closure_E']:.2f} %)",
+        )
+        chk(
+            r["closure_N"] <= CLOSURE_N,
+            f"{name}: particle budget closes ({100 * r['closure_N']:.2f} %)",
+        )
+        # Work exchange: removed from the thermal part, which then only has
+        # the small advective defect
+        chk(
+            r["work_cancellation"] <= WORK_CANCELLATION,
+            f"{name}: work exchange cancels ({r['work_cancellation']:.1e})",
+        )
+        # Terms act, no floors
+        moved = 1e-2 if kind == "full" else 1e-3
+        for term in ("adv_N", "conduction", "perp_N", "perp_thermal"):
+            chk(
+                r["integral"][term + "_moved"] >= moved,
+                f"{name}: {term} acts ({r['integral'][term + '_moved']:.1e})",
+            )
+        chk(
+            min(r["min_N"], r["min_P"]) >= MIN_FLOOR,
+            f"{name}: far from the floors ({r['min_N']:.2f}, {r['min_P']:.2f})",
+        )
+        # Regression bounds of the advective drifts (not convergence)
+        chk(r["dE"] < 0, f"{name}: energy is lost ({r['dE']:.2e})")
+        chk(
+            r["integral"]["adv_kinetic"] < 0,
+            f"{name}: kinetic energy is lost to the advection",
+        )
+        chk(
+            abs(r["defect_adv_N_t0"]) <= DEFECT_N_T0
+            and abs(r["defect_adv_thermal_t0"]) <= DEFECT_T_T0,
+            f"{name}: advective defect at t = 0 "
+            f"({r['defect_adv_N_t0']:.1e}, {r['defect_adv_thermal_t0']:.1e})",
+        )
+        chk(
+            abs(r["rate_adv_kinetic_t0"]) <= RATE_K_T0,
+            f"{name}: kinetic loss rate at t = 0 ({r['rate_adv_kinetic_t0']:.1e})",
+        )
+        if kind == "full":
+            b = FULL_BOUNDS[key]
+            chk(r["std_N"] <= MAX_STD_RATIO and r["std_P"] <= MAX_STD_RATIO,
+                f"{name}: profiles relax ({r['std_N']:.2f}, {r['std_P']:.2f})")
+            chk(abs(r["dN"]) <= b["dN"], f"{name}: |dN/N0| {abs(r['dN']):.2e} <= {b['dN']:.1e}")
+            chk(abs(r["dE"]) <= b["dE"], f"{name}: |dE/E0| {abs(r['dE']):.2e} <= {b['dE']:.1e}")
+            chk(
+                abs(r["integral"]["adv_kinetic"]) <= b["K"],
+                f"{name}: kinetic advection {abs(r['integral']['adv_kinetic']):.2e} <= {b['K']:.1e}",
+            )
+            chk(
+                abs(r["integral"]["adv_thermal"]) <= b["T"],
+                f"{name}: thermal advection {abs(r['integral']['adv_thermal']):.2e} <= {b['T']:.1e}",
+            )
+        else:
+            b = SHORT_BOUNDS[key]
+            chk(abs(r["dE"]) <= b["dE"], f"{name}: |dE/E0| {abs(r['dE']):.2e} <= {b['dE']:.1e}")
+            chk(abs(r["dN"]) <= b["dN"], f"{name}: |dN/N0| {abs(r['dN']):.2e} <= {b['dN']:.1e}")
+    # Order checks
+    ratio = abs(results["h8_ny8_full"]["dN"]) / abs(results["h5.66_ny8_full"]["dN"])
+    chk(ratio >= RATIO_H, f"particle drift decreases with h at fixed ny ({ratio:.2f})")
+    ratio = abs(results["h8_ny8_short"]["dE"]) / abs(results["h8_ny16_short"]["dE"])
+    chk(ratio >= RATIO_DY, f"short-run energy loss decreases with dy ({ratio:.2f})")
+    ratio = (
+        results["h8_ny8_short"]["rate_adv_kinetic_t0"]
+        / results["h8_ny16_short"]["rate_adv_kinetic_t0"]
+    )
+    chk(ratio >= RATIO_DY_T0, f"kinetic loss rate at t = 0 decreases with dy ({ratio:.2f})")
+    return bad
+
+
+# ------------------------------------------------------------------ runs
+INPUT = "data/BOUT.inp"
+results = {}
+meta = {}
+for key, (label, h, ny) in GRIDS.items():
+    grid = Grid(grid_file(label, ny))
+    problems = grid.closedness_problems(MAX_OUTSIDE)
+    check(not problems, f"{key}: grid is closed {problems}")
+    meta[key] = {
+        "mesh_size_mm": h,
+        "planes": ny,
+        "default_tol_hits": int(grid.attrs["default_tol_hits"]),
+        "max_outside_mesh_sizes": float(grid.attrs["max_outside_mesh_sizes"]),
+    }
+    for kind, options in (("full", ""), ("short", "nout=5 timestep=50")):
+        name = f"{key}_{kind}"
+        run_hermes(name, grid.filename, INPUT, options)
+        results[name] = summarize(name, grid)
+
+table(results)
+baseline = Path("conservation_advection_baseline.json")
+baseline.write_text(
+    json.dumps({"grids": meta, "runs": results}, indent=1, sort_keys=True)
+)
+print("Baseline written to", baseline)
+
+failures += evaluate(results)
+
+# ------------------------------------------------- negative controls
+# Each must violate the assertions it controls
+print()
+grid = Grid(grid_file("8mm", 8))
+run_hermes("original", grid.filename, INPUT, "conduction_method=original nout=5 timestep=50")
+original = summarize("original", grid)
+bad = evaluate({**results, "h8_ny8_short": original}, verbose=False)
+print(
+    "conduction_method = original: instantaneous conduction sum "
+    f"{original['roundoff']['conduction']:.1e}, integrated conduction "
+    f"{original['integral']['conduction']:.1e}"
+)
+check(
+    any("h8_ny8_short: instantaneous sum of conduction" in m for m in bad)
+    and any("h8_ny8_short: integrated conduction" in m for m in bad),
+    "negative control: non-conservative conduction violates the round-off assertions",
+)
+
+
+def perturbed(name, change, expect):
+    r = copy.deepcopy(results)
+    change(r[name])
+    bad = evaluate(r, verbose=False)
+    check(
+        any(expect in m for m in bad),
+        f"negative control: {expect!r} fails when perturbed ({name})",
+    )
+
+
+perturbed("h8_ny8_full", lambda r: r.update(dN=10 * r["dN"]), "h8_ny8_full: |dN/N0|")
+perturbed("h8_ny8_full", lambda r: r.update(dE=10 * r["dE"]), "h8_ny8_full: |dE/E0|")
+perturbed("h8_ny8_short", lambda r: r.update(dE=10 * r["dE"]), "h8_ny8_short: |dE/E0|")
+perturbed(
+    "h8_ny8_full",
+    lambda r: r["integral"].update(adv_kinetic=10 * r["integral"]["adv_kinetic"]),
+    "h8_ny8_full: kinetic advection",
+)
+perturbed(
+    "h8_ny8_full",
+    lambda r: r["integral"].update(adv_thermal=10 * r["integral"]["adv_thermal"]),
+    "h8_ny8_full: thermal advection",
+)
+perturbed("h8_ny8_full", lambda r: r.update(closure_E=0.1), "h8_ny8_full: energy budget")
+perturbed("h8_ny8_full", lambda r: r.update(closure_N=0.1), "h8_ny8_full: particle budget")
+perturbed(
+    "h8_ny8_full",
+    lambda r: r["roundoff"].update(perp_N=1e-9),
+    "h8_ny8_full: instantaneous sum of perp_N",
+)
+perturbed(
+    "h8_ny8_full", lambda r: r.update(work_cancellation=0.5), "h8_ny8_full: work exchange"
+)
+perturbed(
+    "h5.66_ny8_full", lambda r: r.update(dN=results["h8_ny8_full"]["dN"] * 2), "decreases with h"
+)
+perturbed(
+    "h8_ny16_short", lambda r: r.update(dE=results["h8_ny8_short"]["dE"]), "decreases with dy"
+)
+
+if failures:
+    print(f" => Test failed: {len(failures)} failures")
+    sys.exit(1)
+print(" => Test passed")

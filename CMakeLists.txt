@@ -588,6 +588,11 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(
     conservation-closed-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
     BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
+  # The same with parallel advection: advective non-conservation as
+  # regression bounds and benchmark (writes conservation_advection_baseline.json)
+  hermes_add_integrated_test(
+    conservation-closed-advection-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
   # Variant on a gmsh annulus with two curved Dirichlet walls
   hermes_add_integrated_test(
     2D-density-anomalous-fci-unstructured-annulus
