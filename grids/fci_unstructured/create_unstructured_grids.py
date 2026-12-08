@@ -8,7 +8,8 @@ See ``zoidberg.unstructured`` for the grid-file contract. All grids have
 ``wall_layout = 1``: wall nodes inside the x range, selected by the grid
 variable ``wall_node``.
 
-    python create_unstructured_grids.py            # Hermes-3 test grids
+    python create_unstructured_grids.py              # Hermes-3 test grids
+    python create_unstructured_grids.py --benchmark  # and the benchmark grids
 
 Existing files are kept unless ``-f`` is given or they have another
 ``wall_placement`` (absent: 0) than the script would write now (the Dirichlet
@@ -363,6 +364,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("-f", "--force", action="store_true", help="overwrite grids")
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="also the grids of the benchmark tests (ctest -L benchmark)",
+    )
     args = parser.parse_args()
 
     here = Path(__file__).resolve().parent
@@ -491,12 +497,12 @@ def main():
     else:
         folder.mkdir(exist_ok=True)
         # Closed Dommaschk grids of the conservation tests: mesh size [mm]
-        # and planes per field period (8 mm: 69 s, ny 16 twice as long)
-        for label, mesh_size, ny in (
-            ("8mm", 8e-3, 8),
-            ("8mm", 8e-3, 16),
-            ("5.66mm", 5.66e-3, 8),
-        ):
+        # and planes per field period (8 mm: 69 s, ny 16 twice as long). The
+        # refined grids are used only by the advection benchmark
+        dommaschk = [("8mm", 8e-3, 8)]
+        if args.benchmark:
+            dommaschk += [("8mm", 8e-3, 16), ("5.66mm", 5.66e-3, 8)]
+        for label, mesh_size, ny in dommaschk:
             write(
                 folder / f"US_dommaschk_{label}_ny{ny}.fci.grid.nc",
                 args.force,
