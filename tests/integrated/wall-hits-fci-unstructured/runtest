@@ -15,11 +15,19 @@
 # run stalls in this geometry).
 #
 # Both runs must reach the end time and agree in the volume averages of
-# Nh+, Ph+ and Pe, in the particle and energy losses since t = 0 and in the
-# radial profiles of Nh+ and Pe (bins in R, averaged over Z and y). The
-# sheath heat sinks of the unstructured run are printed only: the sheath
-# diagnostics E<species>_sheath are written on unstructured grids only, as
-# structured runs keep the output variables of upstream Hermes-3.
+# Nh+, Ph+ and Pe, in the particle and energy losses since t = 0, in the
+# electron sheath heat sink and in the radial profiles of Nh+ and Pe (bins
+# in R, averaged over Z and y). The ion sheath heat sink of the unstructured
+# run is printed only: it is about ten times smaller and changes sign with
+# the resolution on the structured grid.
+#
+# The sheath diagnostics E<species>_sheath are written on unstructured grids
+# only (structured runs keep the output variables of upstream Hermes-3), so
+# the volume-integrated electron sheath sink of the structured run is taken
+# from its energy balance: the electron energy source 3/2 (SPe - Pe_src) is
+# conduction + electron-ion heat exchange (Eeh+_coll) + sheath, and the
+# conduction source (conduction_method = petscoperator) sums to zero over
+# the volume.
 
 import sys
 import uuid
@@ -102,13 +110,15 @@ def make_unstructured():
 
 
 def run(name, options):
+    # braginskii_heat_exchange:diagnose: Eeh+_coll for the structured sheath sink
     path = Path(name)
     path.mkdir(exist_ok=True)
     path.joinpath("BOUT.inp").write_text(Path("data/BOUT.inp").read_text())
     shell(f"rm -f {name}/BOUT.dmp.*.nc")
     cmd = (
         f"../../../hermes-3 -d {name} h+:diagnose=true e:diagnose=true "
-        f"sheath_boundary_fci:diagnose=true {options}"
+        f"sheath_boundary_fci:diagnose=true braginskii_heat_exchange:diagnose=true "
+        f"{options}"
     )
     status, out = launch_safe(cmd, nproc=1, pipe=True)
     path.joinpath("run.log").write_text(out)
@@ -166,20 +176,27 @@ def summary(path, unstructured):
             np.histogram(R[evolving], edges, weights=(cells(f[-1]) * dV)[evolving])[0]
             / volume
         )
-    for var in ("Ee_sheath", "Eh+_sheath"):
-        # Only on unstructured grids
-        result[var] = average(get(var)[-1], evolving) if unstructured else None
+    if unstructured:
+        for var in ("Ee_sheath", "Eh+_sheath"):
+            result[var] = average(get(var)[-1], evolving)
+    else:
+        # Energy balance (see the top): volume-integrated sink only
+        sheath = 1.5 * (get("SPe")[-1] - get("Pe_src")[-1]) - get("Eeh+_coll")[-1]
+        result["Ee_sheath"] = average(sheath)
     return result
 
 
 # Thresholds: about twice the measured differences, at least 0.02 (volume
 # averages below 0.001, 0.009, 0.011; losses below 0.001, 0.040, 0.077;
-# profiles 0.026, 0.026; all with the x guard padding excluded from the
-# volume, 0.94 % of it). Without the two zoidberg options the Pe profiles
-# differ by 0.21.
+# electron sheath sink 0.083; profiles 0.026, 0.026; all with the x guard
+# padding excluded from the volume, 0.94 % of it). Without the two
+# zoidberg options the Pe profiles differ by 0.21; with the earlier rule for
+# wall hits (nearest node on the wall) the electron sheath sink differs by
+# 0.43.
 AVERAGE_TOL = 0.03
 PARTICLE_LOSS_TOL = 0.02
 LOSS_TOL = 0.15
+SHEATH_TOL = 0.2
 PROFILE_TOL = 0.06
 
 make_structured()
@@ -210,6 +227,7 @@ for name, case in (("structured", s), ("unstructured", u)):
 checks = [(var, AVERAGE_TOL) for var in ("Nh+", "Ph+", "Pe")]
 checks += [("loss Nh+", PARTICLE_LOSS_TOL)]
 checks += [(f"loss {var}", LOSS_TOL) for var in ("Ph+", "Pe")]
+checks += [("Ee_sheath", SHEATH_TOL)]
 for key, tol in checks:
     diff = abs(u[key] - s[key]) / abs(s[key])
     print(
@@ -222,8 +240,7 @@ for var in ("Nh+", "Pe"):
     diff = np.max(abs(pu - ps)) / (ps.max() - ps.min())
     print(f"{var}: radial profiles differ by {diff:.3f} of the radial variation")
     ok = ok and diff <= PROFILE_TOL
-for var in ("Ee_sheath", "Eh+_sheath"):
-    print(f"{var}: unstructured {u[var]:.4e} (not checked)")
+print(f"Eh+_sheath: unstructured {u['Eh+_sheath']:.4e} (not checked)")
 
 if ok:
     print(" => Test passed")
