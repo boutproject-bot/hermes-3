@@ -15,6 +15,13 @@ processors, against numpy from the coefficients of the grid file:
 3. the time derivative of the vorticity;
 4. the time derivative of the electron pressure, which has the work of
    the compression, - (2/3) P Div(v_E), besides the E x B advection.
+
+The dissipation along the field (vort_dissipation, phi_dissipation) uses the
+limited parallel fluxes of the species equations. Checked for each: it only
+moves vorticity between cells (the volume integral of its contribution to
+d(Vort)/dt is zero to the accuracy of the interpolation in z), and it damps (vort_dissipation lowers the integral of
+Vort^2, phi_dissipation acts against the variation of the potential along
+the field).
 """
 
 import shutil
@@ -31,6 +38,10 @@ NR, NP, NZ = 3, 5, 16
 Z = np.arange(NZ) * 2 * np.pi / NZ
 AA, ME = 2.0, 1.0 / 1836  # As in data/BOUT.inp
 TOLERANCE = 1e-9
+# Dissipation along the field: the flows between cells at different toroidal
+# angles are interpolated in z, so the sum over cells is zero to that accuracy
+# only (measured 5e-4 of the amount moved)
+CONSERVED = 3e-3
 
 if not hasattr(shiftedmap, "recast_faces"):
     print("zoidberg.shiftedmap has no recast_faces: skipped")
@@ -270,6 +281,41 @@ for nproc in (1, 2):
     ):
         print("  the E x B flow of the test has no compression")
         success = False
+
+    # Dissipation along the field, from the time derivative at the start
+    def at_start(name, options="", nproc=nproc):
+        other = Path(f"np{nproc}_{name}")
+        other.mkdir(exist_ok=True)
+        shutil.copy("data/BOUT.inp", other)
+        status, output = launch_safe(
+            f"../../../hermes-3 -d {other} NXPE={nproc} nout=0 {options}",
+            nproc=nproc,
+            pipe=True,
+        )
+        other.joinpath("run.log").write_text(output)
+        if status != 0:
+            print(output)
+            sys.exit(1)
+        data = collect("ddt(Vort)", path=str(other), info=False)
+        return data[0].reshape(ncells, -1)
+
+    start = collect("Vort", path=str(path), info=False)[0].reshape(ncells, -1)
+    weight = np.where(domain, flat["J"], 0.0)[:, None]
+    base = at_start("base")
+    for option, against, sign in (
+        ("vort_dissipation", start, -1.0),
+        ("phi_dissipation", phi, +1.0),
+    ):
+        change = at_start(option, f"vorticity:{option}=true") - base
+        moved = np.sum(np.abs(change) * weight)
+        net = abs(np.sum(change * weight))
+        work = np.sum(against * change * weight)
+        print(
+            f"  {option}: creates {net / moved:.1e} of the vorticity it moves; "
+            f"integral of ({'Vort' if sign < 0 else 'phi'} x its rate) {work:+.2e}"
+        )
+        if not moved > 1e-8 or not net < CONSERVED * moved or not sign * work > 0.0:
+            success = False
 
 if success:
     print(" => Test passed")

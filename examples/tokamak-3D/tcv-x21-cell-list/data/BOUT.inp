@@ -15,7 +15,7 @@ MZ = 81
 zperiod = 5
 
 [mesh]
-file = "tcvx21_goat_map_v7_turb.grd.nc"
+file = "tcvx21_goat_map_v7_turb_floor.grd.nc"
 extrapolate_y = false
 
 [mesh:paralleltransform]
@@ -51,8 +51,8 @@ exb_advection_simplified = true
 poloidal_flows = false
 bndry_flux = false
 split_n0 = false
-vort_dissipation = false
-phi_dissipation = false
+vort_dissipation = true    # dissipation along the field; the tokamak-3D/tcv-x21 example has only the next one
+phi_dissipation = true
 phi_sheath_dissipation = false
 damp_core_vorticity = false
 phi_boundary_relax = false
@@ -78,12 +78,13 @@ diagnose = false
 [Ne]
 function = gridvar:N_init * (1 + 1e-3 * mixmode(z))
 bndry_all = neumann
-source = core_particles / core_layer_volume * gridvar:core_layer
+source = core_particles / core_layer_volume * gridvar:core_layer + background
+background = 6.7e20   # m^-3/s everywhere
 
 [Pe]
 function = gridvar:Pe_init
 bndry_all = neumann
-source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer
+source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer + 1.1e3   # Pa/s everywhere: the background particles at 10 eV
 
 [NVe]
 function = gridvar:NV_init / (2 * 1836)
@@ -101,14 +102,14 @@ diagnose = false
 [Pd+]
 function = gridvar:Pi_init
 bndry_all = neumann
-source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer
+source = 0.5 * power_core / (1.5 * core_layer_volume) * gridvar:core_layer + 1.1e3   # Pa/s everywhere: the background particles at 10 eV
 
 [NVd+]
 function = gridvar:NV_init
 bndry_all = neumann
 
 [Vort]
-# Div(A / B^2 Grad_perp phi) for phi = 2.8 Te of the starting state
+# Div(A / B^2 Grad_perp phi) for phi = 2.8 Te of the starting state: no jump of the potential at the start
 function = gridvar:Vort_init
 bndry_all = neumann
 

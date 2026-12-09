@@ -3,6 +3,7 @@
 #include "../include/component.hxx"
 #include "../include/div_ops.hxx"
 #include "../include/guarded_options.hxx"
+#include "../include/hermes_build_config.hxx"
 #include "../include/hermes_utils.hxx"
 #include "../include/permissions.hxx"
 
@@ -87,6 +88,21 @@ Vector3D Grad_perp_XZ(const Field3D& f) {
   result.covariant = true;
 
   return result;
+}
+
+/// Dissipation along the field on a list of cells: the limited fluxes of the
+/// species equations with zero velocity, which leaves their Lax term
+Field3D parallelDissipation(const Field3D& f_in, const Field3D& wave_in) {
+  const auto with_slices = [](Field3D f) {
+    if (not f.hasParallelSlices()) {
+      f.calcParallelSlices();
+    }
+    return f;
+  };
+  Field3D flow;
+  return FV::Div_par_mod<hermes::Limiter>(
+      with_slices(copy(f_in)), with_slices(Field3D{0.0, f_in.getMesh()}),
+      with_slices(copy(wave_in)), flow, true, false, true);
 }
 } // namespace
 
@@ -226,15 +242,14 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
   }
 
   if (cell_list) {
-    if (split_n0 or collisional_friction or include_viscosity or vort_dissipation
-        or phi_dissipation or phi_sheath_dissipation or damp_core_vorticity
-        or phi_boundary_relax or not exb_advection_simplified) {
+    if (split_n0 or collisional_friction or include_viscosity or phi_sheath_dissipation
+        or damp_core_vorticity or phi_boundary_relax or not exb_advection_simplified) {
       throw BoutException(
           "vorticity on a list of cells (shiftedmap) has the potential solve, E x B "
           "advection, the diamagnetic current and the parallel current. Switch off "
-          "split_n0, collisional_friction, viscosity, vort_dissipation, "
-          "phi_dissipation, phi_sheath_dissipation, damp_core_vorticity and "
-          "phi_boundary_relax, and keep exb_advection_simplified");
+          "split_n0, collisional_friction, viscosity, phi_sheath_dissipation, "
+          "damp_core_vorticity and phi_boundary_relax, and keep "
+          "exb_advection_simplified");
     }
     if (diamagnetic and not mesh->sourceHasVar("curl_z")) {
       throw BoutException(
@@ -971,14 +986,24 @@ void Vorticity::finally(const Options& state) {
   if (vort_dissipation) {
     // Adds dissipation term like in other equations
     Field3D sound_speed = get<Field3D>(state["sound_speed"]);
-    ddt(Vort) -= FV::Div_par(Vort, 0.0, sound_speed);
+    if (cell_list) {
+      // The same dissipation from the limited fluxes along the field that the
+      // species equations use on a list, with zero velocity
+      ddt(Vort) -= parallelDissipation(Vort, sound_speed);
+    } else {
+      ddt(Vort) -= FV::Div_par(Vort, 0.0, sound_speed);
+    }
   }
 
   if (phi_dissipation) {
     // Adds dissipation term like in other equations, but depending on gradient of
     // potential
     const Field3D sound_speed = get<Field3D>(state["sound_speed"]);
-    ddt(Vort) -= FV::Div_par(-phi, 0.0, sound_speed);
+    if (cell_list) {
+      ddt(Vort) -= parallelDissipation(-phi, sound_speed);
+    } else {
+      ddt(Vort) -= FV::Div_par(-phi, 0.0, sound_speed);
+    }
   }
 
   if (hyper_z > 0) {

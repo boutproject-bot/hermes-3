@@ -1,12 +1,12 @@
 # Basic turbulence on a wall-conforming TCV-X21 mesh (cell list)
 
-**Status (8 December 2026): runs, but no turbulence has been seen yet.**
-An earlier commit took the curvature drive from the compression of the
-E x B flow through the radial faces, which is not the magnetic curvature.
-It now comes from the flux of curl(b / B) through the faces, which the grid
-file must have (`xmap_inner_curl`, ..., `curl_z`; the grid file below does).
-With it the starting perturbation no longer blows up. Whether interchange
-modes grow on the low-field side is being checked in a local run.
+**Status (9 December 2026): runs and holds fluctuations; not yet a case to
+compare with `examples/tokamak-3D/tcv-x21`.** With 32 points in z, a 0.1 %
+seed grows on the low-field side at about 8e5 per second, bursts to 25 %
+(rms density fluctuation) at 20 microseconds and then stays at 5 to 9 % for
+140 microseconds. Only the longest toroidal scales carry power, the late
+state does not balloon, and the plasma keeps cooling. See "What it does not
+have" and "Settings that are there to keep it running" below.
 
 GOAT's mesh of TCV-X21 (3,555 cells in the poloidal plane, reaching the wall
 everywhere) stored as a list of cells with the `shiftedmap` parallel
@@ -36,14 +36,24 @@ maps with a shift in z, neighbours across the field through the faces.
   variation in z, as in the x-z bracket). The curvature terms are complete.
 - `polarisation_drift`, `diamagnetic_drift`, `classical_diffusion`,
   perpendicular ion viscosity, and the dissipation options of `vorticity`
-  (`phi_dissipation`, `vort_dissipation`, `phi_sheath_dissipation`,
-  `damp_core_vorticity`, `phi_boundary_relax`): `vorticity` stops with an
+  (`phi_sheath_dissipation`, `damp_core_vorticity`, `phi_boundary_relax`): `vorticity` stops with an
   error if one of them is on.
 - E x B advection is first-order upwind.
 - 60 kW in the shipped example, 160 kW here.
 
-## Two settings that are there for the solver
+## Settings that are there to keep it running
 
+Each of these changes the physics.
+
+- `vorticity:phi_dissipation` and `vorticity:vort_dissipation`: dissipation
+  along the field of the potential and the vorticity. Without them a few
+  short cells at the outer strike point empty and the ion temperature there
+  runs away after 15 microseconds.
+- A floor of 2e17 m^-3 and 5 eV in the starting state (in the grid file) and
+  a uniform background source of 6.7e20 m^-3/s at 10 eV (`Ne:background`,
+  about 40 % of the core particle source in total). Without neutrals two
+  thirds of this mesh is near-vacuum, and the temperature runs away there
+  when the first fluctuations arrive. The source stands in for ionisation.
 - `kappa_timescale_limit = 1e-8` (both species): without it `pvode` does not
   get through the first 1e-7 s, because of parallel conduction at 200 eV.
 - `rtol = 1e-4`, `atol = 1e-7`: four to six times fewer evaluations than the
@@ -69,7 +79,7 @@ PETSc needs nothing beyond its own sequential LU. One thread per MPI rank
 
 ## Run
 
-The grid file `tcvx21_goat_map_v7_turb.grd.nc` is not in the repository (it is
+The grid file `tcvx21_goat_map_v7_turb_floor.grd.nc` is not in the repository (it is
 made with `zoidberg.shiftedmap.recast_faces` from a GOAT mesh, plus the
 initial state). Put it next to the `data` directory and run
 from there:
@@ -80,14 +90,14 @@ from there:
 The cells are split between processors along the list (1,808 columns of two
 cells), so any number of ranks up to a few hundred divides it.
 
-## Cost, measured and expected
+## Cost, measured
 
-- Measured on 8 cores with `MZ = 32`: 0.14 s per evaluation, 17 evaluations
-  per ion gyro-period (1e-8 s), about 3 days per millisecond. That build has
-  BOUT++'s run-time checks on (`CHECK=2`); `CHECK=0` should be faster.
-- Not measured at `MZ = 81` or on more ranks. The potential solve gathers
-  each toroidal mode onto one rank and solves there, so it does not speed up
-  with more ranks: I expect little gain beyond 32 to 64 ranks.
+On 8 cores, with BOUT++'s run-time checks on (`CHECK=2`): 2.0 s per ion
+gyro-period (1e-8 s) with 32 points in z, 2.4 days per millisecond; 8.3 s
+with 81 points, 9.6 days per millisecond. Not measured on more ranks. The
+potential solve gathers each toroidal mode onto one rank and solves there,
+and 16 ranks were no faster than 8 on one machine, so little gain is to be
+expected beyond 32 to 64 ranks.
 
 ## What has been checked
 
@@ -95,6 +105,7 @@ cells), so any number of ranks up to a few hundred divides it.
   diamagnetic current and the rates of change of vorticity and electron
   pressure agree with numpy from the grid file's coefficients to round-off,
   on 1 and 2 processors. The parallel-current term is not in that test.
-- No turbulence has been seen yet: the first local run (0.1 ms) is still
-  going. The 37 cells next to the X-point have a very large g33 (the
-  poloidal field goes to zero), which may need care.
+- The dissipation terms: the same test checks their sign and that they only
+  move vorticity between cells (to the accuracy of the interpolation in z).
+- The 37 cells next to the X-point have a very large g33 (the poloidal field
+  goes to zero there); nothing has gone wrong there so far.
