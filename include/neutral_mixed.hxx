@@ -109,10 +109,14 @@ private:
 
   /// Perpendicular operator of the grid file, on unstructured meshes only
   std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_op;
+  /// The same operator on a list of cells (shiftedmap), else null
+  std::shared_ptr<FV::Div_a_Grad_perp_FCI_shiftedmap> list_op;
+  /// On a list of cells: what bounds the correction for skewed faces
+  using SkewScale = FV::Div_a_Grad_perp_FCI_shiftedmap::Scale;
 
   /// Div(a Grad_perp(f)) and the flows it produces
   Field3D perpDiffusion(const Field3D& a, const Field3D& f, Field3D& flow_xlow,
-                        Field3D& flow_ylow) const;
+                        Field3D& flow_ylow, SkewScale scale = SkewScale::positive) const;
   /// Squared size of the perpendicular gradient of f, and of f's gradient divided
   /// by @p scale, for the flux limiters
   Field3D perpGradientSquared(const Field3D& f) const;

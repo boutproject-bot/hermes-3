@@ -44,6 +44,8 @@ private:
   bool fci_upwind;            ///< Upwind coefficients on FCI meshes?
 
   std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_op; ///< Perp. diffusion operator for Fci
+  /// The same operator on a list of cells (shiftedmap), else null
+  std::shared_ptr<FV::Div_a_Grad_perp_FCI_shiftedmap> list_op;
 
   /// Inputs
   /// - species

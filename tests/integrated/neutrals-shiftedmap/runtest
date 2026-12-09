@@ -22,6 +22,10 @@
 4. d:fci_reconstruct (limited second-order advection along the field, as
    for the plasma species) changes the three equations of the atoms and
    keeps their number.
+5. On a grid with the stencils of the correction for skewed faces, the
+   atoms' diffusion has the correction, bounded as in the flat-cell code
+   with the size 1 for ln P, and the gradient of the flux limiter stays the
+   two-point form above.
 """
 
 import shutil
@@ -46,9 +50,10 @@ if not hasattr(shiftedmap, "recast_faces"):
     sys.exit(77)
 
 
-def write_faces(path):
+def write_faces(path, skew=False):
     """NR flux tubes of NP cells between two targets, tube 0 at the core
-    boundary, as a flat-cell grid file (variables us_*)"""
+    boundary, as a flat-cell grid file (variables us_*), with the stencils of
+    the correction for skewed faces if asked"""
     rng = np.random.default_rng(11)
     ncells = NR * NP
     cells = rng.permutation(ncells).reshape(NR, NP)
@@ -96,11 +101,31 @@ def write_faces(path):
     v["us_face_area"] = np.where(
         tube > 0, tube * (5 + 25 * rng.random(len(faces))), 0.1
     )
+    dims = {}
+    if skew:
+        # The difference between the two ends of each face between two
+        # cells: four cells with weights that sum to zero
+        start, stencil, weight = [0], [], []
+        for kind in v["us_face_kind"]:
+            if kind == 0:
+                w = rng.random(4) - 0.5
+                stencil.extend(rng.choice(ncells, 4, replace=False))
+                weight.extend(w - w.mean())
+            start.append(len(stencil))
+        v["us_face_viso"] = 0.5 + rng.random(len(faces))
+        v["us_face_sptr"] = np.array(start)
+        v["us_face_scell"] = np.array(stencil)
+        v["us_face_sw"] = np.array(weight)
+        dims = {"us_face_sptr": "us_face_p1"}
+        dims |= {"us_face_scell": "us_stencil", "us_face_sw": "us_stencil"}
     with Dataset(path, "w") as d:
         d.createDimension("us_cell", nall)
         d.createDimension("us_face", len(faces))
+        if skew:
+            d.createDimension("us_face_p1", len(faces) + 1)
+            d.createDimension("us_stencil", len(v["us_face_scell"]))
         for var, value in v.items():
-            dim = "us_face" if var.startswith("us_face") else "us_cell"
+            dim = dims.get(var, "us_face" if var.startswith("us_face") else "us_cell")
             d.createVariable(var, "i4" if value.dtype.kind == "i" else "f8", (dim,))[
                 ...
             ] = value
@@ -125,6 +150,36 @@ def faces_sum(flat, ncolumns, a, f, weight):
     return total / flat["J"]
 
 
+def skew_sum(grid, ncolumns, a, f, size):
+    """faces_sum with the correction for skewed faces of the grid file
+    (xmap_<side>_skew_<k>_x, _y, _w), bounded as in the flat-cell code:
+    C M / sqrt(M^2 + C^2), M = sqrt(A^2 + (h T)^2), A the two-point term, T
+    the coefficient and h = size(f, f in the neighbour)"""
+    total = np.zeros(len(f))
+    for kind, name in (
+        ("xmap", "inner"),
+        ("xmap", "outer"),
+        ("pmap", "forward"),
+        ("pmap", "backward"),
+    ):
+        x = grid[f"{kind}_{name}_x"]
+        has = (x >= 0) & (x < ncolumns)
+        nb = np.where(has, 2 * x + grid[f"{kind}_{name}_y"], 0).astype(int)
+        coef = np.where(has, grid[f"xmap_{name}_coef"], 0.0)
+        raw = np.zeros(len(f))
+        k = 0
+        while f"xmap_{name}_skew_{k}_w" in grid:
+            sx, sy, w = (grid[f"xmap_{name}_skew_{k}_{c}"] for c in ("x", "y", "w"))
+            ok = (w != 0) & (sx >= 0) & (sx < ncolumns)
+            raw += np.where(ok, w * f[np.where(ok, 2 * sx + sy, 0).astype(int)], 0.0)
+            k += 1
+        two_point = coef * (f[nb] - f)
+        bound = np.hypot(two_point, size(f, f[nb]) * coef)
+        corrected = raw * bound / np.maximum(np.hypot(bound, raw), 1e-300)
+        total += 0.5 * (a + a[nb]) * np.where(has, two_point + corrected, 0.0)
+    return total / grid["J"]
+
+
 def run(name, nproc, options=""):
     path = Path(name)
     path.mkdir(exist_ok=True)
@@ -145,18 +200,31 @@ def run(name, nproc, options=""):
 
 write_faces("faces.nc")
 out = shiftedmap.recast_faces("faces.nc", "faces_map.nc")
+# The same cells with the stencils of the correction for skewed faces
+write_faces("faces_skew.nc", skew=True)
+assert np.array_equal(
+    shiftedmap.recast_faces("faces_skew.nc", "faces_skew_map.nc")["cells"], out["cells"]
+)
 boundary = out["boundary"]
 ncells = len(boundary)
 ncolumns = ncells // 2
 domain = boundary == 0
-with Dataset("faces_map.nc") as d:
-    flat = {
-        var: np.asarray(d[var][...]).reshape(ncells)
-        for var in d.variables
-        if d[var].ndim == 2
-    }
-if "target_area_factor_ylow" not in flat:
-    print("zoidberg.shiftedmap.recast_faces has no wall areas: skipped")
+
+
+def read_map(path):
+    with Dataset(path) as d:
+        return {
+            var: np.asarray(d[var][...]).reshape(ncells)
+            for var in d.variables
+            if d[var].ndim == 2
+        }
+
+
+flat, skewed = read_map("faces_map.nc"), read_map("faces_skew_map.nc")
+if "target_area_factor_ylow" not in flat or "xmap_inner_skew_0_w" not in skewed:
+    print(
+        "zoidberg.shiftedmap.recast_faces has no wall areas or skew stencils: skipped"
+    )
     sys.exit(77)
 
 # Fields of the input file, different in each cell. A boundary cell has the
@@ -176,9 +244,10 @@ for value in fields.values():
 at_yhigh = (flat["pmap_forward_x"] == ncolumns) & domain
 at_ylow = (flat["pmap_backward_x"] == ncolumns) & domain
 assert at_yhigh.sum() == NR and at_ylow.sum() == NR
-with Dataset("faces_map.nc", "a") as d:
-    for var, value in {**fields, "is_pump": (at_yhigh | at_ylow) * 1.0}.items():
-        d.createVariable(var, "f8", ("x", "y"))[...] = value.reshape(ncolumns, 2)
+for path in ("faces_map.nc", "faces_skew_map.nc"):
+    with Dataset(path, "a") as d:
+        for var, value in {**fields, "is_pump": (at_yhigh | at_ylow) * 1.0}.items():
+            d.createVariable(var, "f8", ("x", "y"))[...] = value.reshape(ncolumns, 2)
 # The same grid without the wall areas
 shutil.copy("faces_map.nc", "faces_map_unit.nc")
 with Dataset("faces_map_unit.nc", "a") as d:
@@ -197,6 +266,36 @@ def check(what, result, expected, where=domain):
     error = np.max(np.abs(result - expected)[where]) / size
     print(f"  {what}: differs by {error:.2e} of its largest value {size:.2e}")
     if not error < TOLERANCE or not size > 1e-12:
+        success = False
+
+
+# 5. The correction for skewed faces matters, so does the size in its bound
+# (1 for ln P, as the flat-cell code), and the gradient of the flux limiter
+# would change if it came from the corrected operator
+def one(u, v):
+    return 1.0
+
+
+def harmonic(u, v):
+    return 2 * np.abs(u) * np.abs(v) / (np.abs(u) + np.abs(v))
+
+
+ones = np.ones(ncells)
+skewed_nd = skew_sum(skewed, ncolumns, dnn * n, log_p, one)
+two_point_sq = faces_sum(flat, ncolumns, ones, log_p, lambda df: 0.5 * df**2)
+leaked_sq = 0.5 * skew_sum(
+    skewed, ncolumns, ones, log_p**2, harmonic
+) - log_p * skew_sum(skewed, ncolumns, ones, log_p, harmonic)
+for other, reference, what in (
+    (faces_sum(flat, ncolumns, dnn * n, log_p, lambda df: df), skewed_nd, "two-point"),
+    (skew_sum(skewed, ncolumns, dnn * n, log_p, harmonic), skewed_nd, "harmonic bound"),
+    (leaked_sq, two_point_sq, "limiter gradient from the corrected operator"),
+):
+    change = np.max(np.abs(other - reference)[domain]) / np.max(
+        np.abs(reference[domain])
+    )
+    print(f"skewed faces, {what}: differs by {change:.2e}")
+    if not change > 1e-3:
         success = False
 
 
@@ -219,29 +318,37 @@ for nproc in (1, 2):
         get("ddt(Pd)"),
         (5.0 / 3) * scale * faces_sum(flat, ncolumns, dnn * p, log_p, lambda df: df),
     )
+    # 5. With the correction for skewed faces
+    get = run(f"skew_np{nproc}", nproc, f"{alone} mesh:file=faces_skew_map.nc")
+    check("d(Nd)/dt, skewed faces", get("ddt(Nd)"), scale * skewed_nd)
+    check(
+        "d(Pd)/dt, skewed faces",
+        get("ddt(Pd)"),
+        (5.0 / 3) * scale * skew_sum(skewed, ncolumns, dnn * p, log_p, one),
+    )
 
     # 2. The gradient in the flux limiter
-    # with fewer collisions, so that the limiter sets the coefficient
-    get = run(
-        f"limited_np{nproc}",
-        nproc,
-        f"d:flux_limit={FLUX_LIMIT} d:collisionality_override={NU_LIMITED} {alone}",
-    )
-    limited, unlimited = get("Dnnd"), get("Dnnd_unlimited")
-    check("unlimited Dnn", unlimited, dnn * NU / NU_LIMITED)
-    if not np.all(limited[domain] < 0.9 * unlimited[domain]):
-        print("  the limiter does not act in every cell")
-        success = False
-    vbar = np.sqrt(8.0 * (p / n) / (np.pi * AA))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        regularised = FLUX_LIMIT * 0.25 * vbar * (1 / limited - 1 / unlimited)
-        ceiled = regularised**2 - (FLOOR * rho_s0) ** 2
-        g_max_sq = (CEILING * rho_s0) ** 2
-        gradient_sq = ceiled * g_max_sq / (g_max_sq - ceiled)
-    expected = scale * faces_sum(
-        flat, ncolumns, np.ones(ncells), log_p, lambda df: 0.5 * df**2
-    )
-    check("|grad ln P|^2 of the limiter", gradient_sq, expected)
+    # with fewer collisions, so that the limiter sets the coefficient;
+    # with skewed faces too (5.), where it stays the two-point form
+    for grid, label in (("faces_map.nc", ""), ("faces_skew_map.nc", ", skewed faces")):
+        get = run(
+            f"limited{label and '_skew'}_np{nproc}",
+            nproc,
+            f"d:flux_limit={FLUX_LIMIT} d:collisionality_override={NU_LIMITED} {alone}"
+            f" mesh:file={grid}",
+        )
+        limited, unlimited = get("Dnnd"), get("Dnnd_unlimited")
+        check(f"unlimited Dnn{label}", unlimited, dnn * NU / NU_LIMITED)
+        if not np.all(limited[domain] < 0.9 * unlimited[domain]):
+            print("  the limiter does not act in every cell")
+            success = False
+        vbar = np.sqrt(8.0 * (p / n) / (np.pi * AA))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            regularised = FLUX_LIMIT * 0.25 * vbar * (1 / limited - 1 / unlimited)
+            ceiled = regularised**2 - (FLOOR * rho_s0) ** 2
+            g_max_sq = (CEILING * rho_s0) ** 2
+            gradient_sq = ceiled * g_max_sq / (g_max_sq - ceiled)
+        check(f"|grad ln P|^2 of the limiter{label}", gradient_sq, scale * two_point_sq)
 
     # 3. The wall at the targets
     wall = (

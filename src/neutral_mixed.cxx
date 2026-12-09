@@ -114,6 +114,7 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   sheath_boundary = bout::boundary::YBoundary(*mesh, sheath_ydown, sheath_yup);
   if (mesh->isFci()) {
     dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, meters);
+    list_op = std::dynamic_pointer_cast<FV::Div_a_Grad_perp_FCI_shiftedmap>(dagp_op);
   }
 
   // Evolving variables e.g name is "h" or "h+"
@@ -447,7 +448,14 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
 }
 
 Field3D NeutralMixed::perpDiffusion(const Field3D& a, const Field3D& f,
-                                    Field3D& flow_xlow, Field3D& flow_ylow) const {
+                                    Field3D& flow_xlow, Field3D& flow_ylow,
+                                    SkewScale scale) const {
+  if (list_op) {
+    // A list of cells: the bound on the correction for skewed faces depends
+    // on what f is, as in the flat-cell form
+    flow_ylow = zeroFrom(f);
+    return (*list_op)(a, f, &flow_xlow, false, scale);
+  }
   if (dagp_op) {
     // FCI mesh. On unstructured meshes the flows are the R and Z components
     // of the cell-averaged flux vector
@@ -468,14 +476,16 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f) const {
     (*dagp_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
     return grad_R * grad_R + grad_Z * grad_Z;
   }
-  if (FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh)) {
-    // A list of cells has no index-space derivatives. With the operator
+  if (list_op) {
+    // A list of cells has no index-space derivatives. With the two-point
+    // operator (no correction for skewed faces, which is not quadratic)
     // D(f) = sum over faces of T (f_neighbour - f) / volume,
     // D(f^2) / 2 - f D(f) = sum of (T / 2) (f_neighbour - f)^2 / volume,
     // which is |Grad_perp(f)|^2 for a linear f on cells whose faces are
     // normal to the lines between the cell centres
     const Field3D one{1.0, f.getMesh()};
-    return floor(0.5 * (*dagp_op)(one, f * f, false) - f * (*dagp_op)(one, f, false),
+    return floor(0.5 * (*list_op)(one, f * f, nullptr, false, SkewScale::none)
+                     - f * (*list_op)(one, f, nullptr, false, SkewScale::none),
                  0.0);
   }
   // On structured FCI meshes f must have its parallel slices
@@ -492,7 +502,7 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f, const Field3D& scale
     grad_Z /= scale;
     return grad_R * grad_R + grad_Z * grad_Z;
   }
-  if (FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh)) {
+  if (list_op) {
     return perpGradientSquared(f) / SQ(scale);
   }
   const Vector3D g = Grad_perp(f) / scale;
@@ -961,7 +971,8 @@ void NeutralMixed::finally(const Options& state) {
                                          false, fci_reconstruct); // Parallel advection
 
   // Perpendicular diffusion
-  ddt(Nn) += perpDiffusion(DnnNn, logPnlim, pf_adv_perp_xlow, pf_adv_perp_ylow);
+  ddt(Nn) += perpDiffusion(DnnNn, logPnlim, pf_adv_perp_xlow, pf_adv_perp_ylow,
+                           SkewScale::logarithm);
 
   Sn = density_source; // Save for possible output
   if (localstate.isSet("density_source")) {
@@ -979,8 +990,9 @@ void NeutralMixed::finally(const Options& state) {
             + (2. / 3) * Vn * Grad_par(Pn); // Work done
 
   // Perpendicular advection of pressure
-  ddt(Pn) +=
-      (5. / 3) * perpDiffusion(DnnPn, logPnlim, ef_adv_perp_xlow, ef_adv_perp_ylow);
+  ddt(Pn) += (5. / 3)
+             * perpDiffusion(DnnPn, logPnlim, ef_adv_perp_xlow, ef_adv_perp_ylow,
+                             SkewScale::logarithm);
 
   // The factor here is 5/2 as we're advecting internal energy and pressure.
   ef_adv_par_ylow *= 5. / 2;
@@ -1023,7 +1035,8 @@ void NeutralMixed::finally(const Options& state) {
                - Grad_par(Pn); // Pressure gradient
 
     // Perpendicular advection of momentum
-    ddt(NVn) += perpDiffusion(DnnNVn, logPnlim, mf_adv_perp_xlow, mf_adv_perp_ylow);
+    ddt(NVn) += perpDiffusion(DnnNVn, logPnlim, mf_adv_perp_xlow, mf_adv_perp_ylow,
+                              SkewScale::logarithm);
 
     if (neutral_viscosity) {
       // NOTE: The following viscosity terms are not (yet) balanced
@@ -1040,8 +1053,8 @@ void NeutralMixed::finally(const Options& state) {
           conduction_method);
 
       // Perpendicular viscosity
-      viscosity_source +=
-          perpDiffusion(eta_n_perp, Vn, mf_visc_perp_xlow, mf_visc_perp_ylow);
+      viscosity_source += perpDiffusion(eta_n_perp, Vn, mf_visc_perp_xlow,
+                                        mf_visc_perp_ylow, SkewScale::signed_);
 
       ddt(NVn) += viscosity_source;
       ddt(Pn) += -(2. / 3) * Vn * viscosity_source;

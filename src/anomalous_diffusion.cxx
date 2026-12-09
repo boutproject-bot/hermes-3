@@ -64,6 +64,7 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
     dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
+    list_op = std::dynamic_pointer_cast<FV::Div_a_Grad_perp_FCI_shiftedmap>(dagp_op);
   }
   // A field-aligned mesh stored as a list of cells (shiftedmap) keeps the
   // upwind coefficients of the field-aligned operators above
@@ -245,7 +246,14 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
   if (include_nu) {
     // Gradients in flow speed that drive momentum flows
     auto AA = get<BoutReal>(species["AA"]);
-    if (N.isFci()) {
+    if (list_op) {
+      // A list of cells: V changes sign, which sets the bound on the
+      // correction for skewed faces, as in the flat-cell form
+      flow_ylow = zeroFrom(V);
+      add(species["momentum_source"],
+          (*list_op)(anomalous_nu * AA * N, V, &flow_xlow, fci_upwind,
+                     FV::Div_a_Grad_perp_FCI_shiftedmap::Scale::signed_));
+    } else if (N.isFci()) {
       add(species["momentum_source"],
           (*dagp_op)(anomalous_nu * AA * N, V, flow_xlow, flow_ylow, fci_upwind));
     } else {
