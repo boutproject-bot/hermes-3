@@ -55,6 +55,8 @@ tests/integrated/*-fci-unstructured*/data/
 !tests/integrated/conduction-walls-fci-unstructured-np2/data/
 !tests/integrated/wall-hits-cylindrical-fci-unstructured/data/
 !tests/integrated/flow-diagnostics-fci-unstructured/data/
+!tests/integrated/conservation-closed-fci-unstructured/data/
+!tests/integrated/conservation-closed-advection-fci-unstructured/data/
 
 # Generated at run time by tests/integrated/1D-golden-answer-fci{,-unstructured}/runtest
 tests/integrated/1D-golden-answer-fci/balance*/
@@ -67,6 +69,15 @@ tests/integrated/reference-input-fci-unstructured/unstructured/
 # Generated at run time by tests/integrated/wall-hits-fci-unstructured/runtest
 tests/integrated/wall-hits-fci-unstructured/structured/
 tests/integrated/wall-hits-fci-unstructured/unstructured/
+
+# Generated at run time by tests/integrated/conservation-closed-*fci-unstructured/runtest
+tests/integrated/conservation-closed-fci-unstructured/k2/
+tests/integrated/conservation-closed-fci-unstructured/petscoperator/
+tests/integrated/conservation-closed-fci-unstructured/original/
+tests/integrated/conservation-closed-advection-fci-unstructured/h*_ny*_*/
+tests/integrated/conservation-closed-advection-fci-unstructured/original/
+tests/integrated/conservation-closed-advection-fci-unstructured/zero_flow/
+tests/integrated/conservation-closed-advection-fci-unstructured/conservation_advection_baseline.json
 
 # Generated at run time by tests/integrated/insulating-walls-fci-unstructured/runtest
 tests/integrated/insulating-walls-fci-unstructured/insulating/

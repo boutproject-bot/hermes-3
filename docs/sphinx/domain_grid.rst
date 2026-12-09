@@ -145,9 +145,13 @@ refused when the mesh is loaded.
 
 The processor
 split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
+parallel transform must be FCI (other transforms stop with an error), and the
 parallel interpolation weights come from the grid file:
 
 .. code-block:: ini
+
+   [mesh:paralleltransform]
+   type = fci
 
    [mesh:paralleltransform:xzinterpolation]
    type = precomputed
@@ -184,11 +188,16 @@ components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
 ``P<species>`` or ``E<species>`` sections);
 ``braginskii_ion_viscosity:perpendicular``; and the recycling options
 ``sol_recycle``, ``pfr_recycle``, ``neutral_pump`` and ``target_recycle``.
-ExB advection is not implemented: if the potential is set
-(``sheath_boundary_fci`` with ``always_set_phi = true``) it gives a warning
-and the ExB flow is zero. Jacobian colouring (e.g. ``solver:type = beuler``
-with ``solver:use_coloring = true``) takes its pattern from the operators in
-the grid file (BOUT++ option ``solver:stencil:parallel_hops``).
+The parallel operator ``FV::Div_par_K_Grad_par`` needs the Jacobian ``J`` as
+the cell volume, which unstructured grids do not provide, so its users stop
+with an error too: the species option ``low_n_diffuse`` and the components
+``neutral_parallel_diffusion``, ``solkit_neutral_parallel_diffusion``,
+``simple_conduction`` and ``binormal_stpm``. ExB advection is not
+implemented: if the potential is set (``sheath_boundary_fci`` with
+``always_set_phi = true``) it gives a warning and the ExB flow is zero.
+Jacobian colouring (e.g. ``solver:type = beuler`` with
+``solver:use_coloring = true``) takes its pattern from the operators in the
+grid file (BOUT++ option ``solver:stencil:parallel_hops``).
 
 With ``<species>:diagnose = true``, ``anomalous_diffusion`` adds nothing to
 the flow diagnostics on unstructured grids: the perpendicular operator has no

@@ -63,7 +63,11 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
                  .withDefault<bool>(false);
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
-    dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
+    if (mesh->isUnstructured()) {
+      dagp_us_op = FV::Div_a_Grad_perp_FCI_unstructured::create(mesh, rho_s0);
+    } else {
+      dagp_op = FCI::getDagp_fv(mesh, rho_s0);
+    }
   }
 
   substitutePermissions("name", {name});
@@ -134,38 +138,29 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // cell-averaged flux vector (a flux density), which must not be saved as
     // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
     // which would read the flows, refuses unstructured meshes
-    std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
-    if (include_D) {
-      auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_D, &N});
-      terms.push_back({AA * V * anomalous_D, &N});
-      terms.push_back({(3. / 2) * T * anomalous_D, &N});
-    }
-    if (include_chi) {
-      terms.push_back({anomalous_chi * N, &T});
-    }
-    if (include_nu) {
-      auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_nu * AA * N, &V});
-    }
-    const std::vector<Field3D> sources = dagp_op->apply(terms, nullptr, nullptr, false);
-
-    // Add to the state in the same order as below
-    std::size_t i = 0;
-    auto add_term = [&](const std::string& source) {
-      add(species[source], sources[i]);
-      ++i;
+    std::vector<FV::Div_a_Grad_perp_FCI_unstructured::Term> terms;
+    std::vector<std::string> targets; // State source of each term
+    auto term = [&](const std::string& target, Field3D a, const Field3D& f) {
+      terms.push_back({std::move(a), &f});
+      targets.push_back(target);
     };
     if (include_D) {
-      add_term("density_source");
-      add_term("momentum_source");
-      add_term("energy_source");
+      auto AA = get<BoutReal>(species["AA"]);
+      term("density_source", anomalous_D, N);
+      term("momentum_source", AA * V * anomalous_D, N);
+      term("energy_source", (3. / 2) * T * anomalous_D, N);
     }
     if (include_chi) {
-      add_term("energy_source");
+      term("energy_source", anomalous_chi * N, T);
     }
     if (include_nu) {
-      add_term("momentum_source");
+      auto AA = get<BoutReal>(species["AA"]);
+      term("momentum_source", anomalous_nu * AA * N, V);
+    }
+    const std::vector<Field3D> sources =
+        dagp_us_op->apply(terms, nullptr, nullptr, false);
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+      add(species[targets[i]], sources[i]);
     }
     return;
   }

@@ -17,21 +17,19 @@
 import sys
 from pathlib import Path
 
-import netCDF4
 import numpy as np
 from boutdata.collect import collect
 from boututils.run_wrapper import launch_safe, shell
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from unstructured_utils import wall_node
+from unstructured_utils import cell_volume, wall_node
 
 shell("rm -f data/BOUT.dmp.*.nc")
 _, out = launch_safe("../../../hermes-3", nproc=1, pipe=True)
 Path("run.log").write_text(out)
 
 gridfile = "../../../grids/fci_unstructured/US_cyl_walls/US_cyl_walls_16.fci.grid.nc"
-with netCDF4.Dataset(gridfile) as grid:
-    dV = (grid["dy"][:] * grid["dagp_us_volume"][:])[:, :, 0]
+dV = cell_volume(gridfile)
 node = wall_node(gridfile)
 evolving = node == 0
 # Each wall node is stored once, inside the x range

@@ -1,0 +1,57 @@
+# Closed system on a Dommaschk unstructured grid with parallel flow: ions
+# only, with parallel advection (density, pressure, momentum), parallel heat
+# conduction and perpendicular anomalous diffusion of density, pressure and
+# momentum. No electrons, no potential (no ExB flow), no sheath, no
+# recycling, no neutrals, no sources. The grid (command line option
+# mesh:file) has no wall and no field line leaving the domain.
+
+nout = 20
+timestep = 250
+
+[mesh]
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = fci
+
+[mesh:paralleltransform:xzinterpolation]
+type = precomputed
+
+[input:grid_variables]
+flux_label = field3d
+R = field3d
+Z = field3d
+
+# A preconditioned or constrained solver would not preserve the linear
+# invariants of the right-hand side
+[solver]
+type = pvode
+use_precon = false
+mxstep = 100000
+rtol = 1e-8
+atol = 1e-12
+
+[hermes]
+components = (h+, braginskii_collisions, braginskii_conduction)
+Nnorm = 1e19
+Bnorm = 1
+Tnorm = 10
+
+[h+]
+type = evolve_density, evolve_pressure, evolve_momentum, anomalous_diffusion
+charge = 1
+AA = 1
+anomalous_D = 1      # m^2/s
+anomalous_chi = 1    # m^2/s
+thermal_conduction = true
+p_div_v = false      # the work term V Grad_par(P) cancels exactly, P Div_par(V) would not
+diagnose = true
+
+[Nh+]
+function = 1 - 0.5 * gridvar:flux_label + 0.2 * sin(y) * (gridvar:R - 2) / 0.25
+
+[Ph+]
+function = (1 - 0.5 * gridvar:flux_label + 0.2 * sin(y) * (gridvar:R - 2) / 0.25) * (1 - 0.4 * gridvar:flux_label + 0.3 * cos(y) * gridvar:Z / 0.25)
+
+[NVh+]
+function = 0.3 * (1 - 0.5 * gridvar:flux_label) * gridvar:Z / 0.25

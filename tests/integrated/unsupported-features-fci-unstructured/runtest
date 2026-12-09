@@ -2,9 +2,11 @@
 
 # Components and options that use structured (index-space) perpendicular
 # operators, boundary loops or Laplacian inversions must stop with a clear
-# error on unstructured FCI grids instead of giving silently wrong results.
-# Also checks that the base input runs, also with Jacobian colouring, that an
-# expression in the index coordinate x stops (and only warns with
+# error on unstructured FCI grids instead of giving silently wrong results;
+# so must the users of FV::Div_par_K_Grad_par, which needs the Jacobian J as
+# the cell volume, and a parallel transform other than FCI. Also checks that
+# the base input runs, also with Jacobian colouring, that an expression in the
+# index coordinate x stops (and only warns with
 # input:allow_index_coordinates = true), and that the removed option
 # use_petsc_operator stops with an error that names its replacement.
 
@@ -17,8 +19,20 @@ GUARD = "is not supported on unstructured FCI grids"
 
 
 def guard(what):
-    """Message of requireStructuredMesh(what): names the guard that fired"""
-    return f"{what} {GUARD}"
+    """Full message of requireStructuredMesh(what) (StructuredOnly::stencils):
+    names the guard that fired and its reason"""
+    return (
+        f"{what} {GUARD}: it needs structured (index-space) stencils, boundary "
+        "loops or a Laplacian inversion"
+    )
+
+
+def guard_j(what):
+    """Full message of requireStructuredMesh(what, ..., StructuredOnly::jacobian)"""
+    return (
+        f"{what} {GUARD}: it uses FV::Div_par_K_Grad_par, which needs the Jacobian "
+        "J as the cell volume (not provided by unstructured grids)"
+    )
 
 
 INDEX_COORDINATE = "uses the index coordinate x or z on an unstructured mesh"
@@ -33,9 +47,20 @@ WALL_NODES = (
     "holds Dirichlet wall nodes, which only 'dirichlet_node(value)' sets correctly"
 )
 
+NOT_FCI = "Unstructured grids need mesh:paralleltransform:type = fci"
+# Components built only with 2D metrics
+NOT_3D = "This not (yet) compatible with 3D metrics"
+
 # (name, command-line options, expect failure, expected text)
 CASES = [
     ("base input", "", False, None),
+    (
+        "parallel transform not FCI",
+        # xzinterpolation is then unused
+        "mesh:paralleltransform:type=identity input:error_on_unused_options=false",
+        True,
+        NOT_FCI,
+    ),
     ("index coordinate x", "'Nh+:function=1+0.1*x'", True, INDEX_ERROR),
     (
         "index coordinate x, allowed",
@@ -132,6 +157,32 @@ CASES = [
         guard("Neutral pump (neutral_pump)"),
     ),
     (
+        "neutral_boundary_sol",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_sol=true"
+        ),
+        True,
+        guard("neutral_boundary_sol"),
+    ),
+    (
+        "neutral_boundary_pfr",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_pfr=true"
+        ),
+        True,
+        guard("neutral_boundary_pfr"),
+    ),
+    # Built only with 2D metrics (refused there by requireStructuredMesh);
+    # unstructured grids need 3D metrics, where the component is unavailable
+    (
+        "neutral_full_velocity",
+        "hermes:components=h+,d d:type=neutral_full_velocity d:AA=2",
+        True,
+        NOT_3D,
+    ),
+    (
         "low_n_diffuse_perp",
         "h+:low_n_diffuse_perp=true",
         True,
@@ -174,6 +225,39 @@ CASES = [
         ),
         True,
         guard("low_p_diffuse_perp"),
+    ),
+    # low_n_coeff, set by evolve_density, is also used by evolve_pressure,
+    # evolve_energy and evolve_momentum
+    ("low_n_diffuse", "h+:low_n_diffuse=true", True, guard_j("low_n_diffuse")),
+    (
+        "neutral_parallel_diffusion",
+        (
+            "hermes:components=h+,neutral_parallel_diffusion "
+            "neutral_parallel_diffusion:dneut=1"
+        ),
+        True,
+        guard_j("Component neutral_parallel_diffusion"),
+    ),
+    (
+        "solkit_neutral_parallel_diffusion",
+        "hermes:components=h+,solkit_neutral_parallel_diffusion",
+        True,
+        guard_j("Component solkit_neutral_parallel_diffusion"),
+    ),
+    (
+        "simple_conduction",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "simple_conduction h+:temperature=5"
+        ),
+        True,
+        guard_j("Component simple_conduction"),
+    ),
+    (
+        "binormal_stpm",
+        "hermes:components=h+,binormal_stpm",
+        True,
+        guard_j("Component binormal_stpm"),
     ),
     (
         "use_petsc_operator = true (removed)",

@@ -38,14 +38,13 @@ isotropic 4 mm mesh is cheaper but makes this layer 4 to 10 times thicker.
 per-plane operators and plane pairs; each holds one plane in memory, so it
 sets the peak memory. `--trace-processes` (default: the number of cores
 available to the process, at most 8) is the number of workers for the
-field-line tracing, which need little memory; zoidberg versions without
-`trace_processes` trace with `--processes` (the script says so). Neither
-changes the grid. `--processes` parallelises only the operators of the plane
-pairs, as the tracing has its own workers and identical planes are computed
-once, so `--processes 2` saves only a few minutes at `--mesh-size 1e-3` but
-needs about 7 GB more memory (about 20 GB instead of 12.5 GB at peak); use it
-only with plenty of free memory. Set `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
-so that the workers do not start threads of their own.
+field-line tracing, which need little memory. Neither changes the grid.
+`--processes` parallelises only the operators of the plane pairs, as the
+tracing has its own workers and identical planes are computed once, so
+`--processes 2` saves only a few minutes at `--mesh-size 1e-3` but needs about
+7 GB more memory (about 20 GB instead of 12.5 GB at peak); use it only with
+plenty of free memory. Set `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` so that
+the workers do not start threads of their own.
 
 The grid is built with `map_walls=False` and `near_wall_hits=True`: heat
 carried along the field lines leaves through the walls only via the sheath,
