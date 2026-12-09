@@ -95,19 +95,18 @@ def write_faces(path):
             ] = value
 
 
-def exb_advection(flat, ncolumns, n, phi):
-    """Div(n b x Grad(phi) / B) for fields [cell, z] that hold the boundary
-    cells too, in the units of the grid file's coefficients and volumes"""
-    k = np.arange(NZ // 2 + 1)
+def mc_half_slope(c, m, p):
+    """Half the limited slope of BOUT++'s FV::MC"""
+    a, b, d = 2.0 * (p - c), 0.5 * (p - m), 2.0 * (c - m)
+    same = (a * b > 0) & (a * d > 0)
+    size = np.minimum(np.abs(a), np.minimum(np.abs(b), np.abs(d)))
+    return 0.5 * np.where(same, np.sign(a) * size, 0.0)
 
-    def above(f):
-        return np.roll(f, -1, axis=1)
 
-    def below(f):
-        return np.roll(f, 1, axis=1)
-
-    own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
-    out, up, down = np.zeros(n.shape), np.zeros(n.shape), np.zeros(n.shape)
+def stored_neighbours(flat, ncolumns):
+    """For each side: the stored number of each cell's neighbour, whether it
+    has one, and the toroidal angle to the neighbour"""
+    sides = []
     for kind, name in (
         ("xmap", "inner"),
         ("xmap", "outer"),
@@ -117,19 +116,104 @@ def exb_advection(flat, ncolumns, n, phi):
         x = flat[f"{kind}_{name}_x"]
         has = (x >= 0) & (x < ncolumns)
         nb = np.where(has, 2 * x + flat[f"{kind}_{name}_y"], 0).astype(int)
-        coef = np.where(has, flat[f"xmap_{name}_exb"], 0.0)[:, None]
         angle = flat[f"pmap_{name}_dzeta"] if kind == "pmap" else np.zeros(len(x))
+        sides.append((nb, has, angle))
+    return sides
+
+
+def exb_advection(
+    flat, ncolumns, n, phi, boundary_flux, poloidal=True, second_order=True
+):
+    """Div(n b x Grad(phi) / B) for fields [cell, z] that hold the boundary
+    cells too, in the units of the grid file's coefficients and volumes, as
+    BOUT++'s FV::ExBAdvectionShiftedMap takes it: for each face its
+    coefficient times the difference in z of the potential on the face plus
+    (poloidal) the coefficient of the potential at one z times its
+    difference between the ends of the face. n is that on the face from the
+    cell the flow leaves, with the slope of the MC limiter (second_order).
+    If the grid has the flux of curl(b / B) through the faces, the flows
+    carry no compression and n curl(b / B) . Grad(phi) is added."""
+    k = np.arange(NZ // 2 + 1)  # the z length is 2 pi
+    boundary = flat["xmap_boundary"]
+
+    def above(f):
+        return np.roll(f, -1, axis=1)
+
+    def below(f):
+        return np.roll(f, 1, axis=1)
+
+    names = ("inner", "outer", "forward", "backward")
+    sides = stored_neighbours(flat, ncolumns)
+
+    def beside(f, side):
+        """f of the neighbour on a side, along the field at the angle the
+        field line reaches; of the cell itself where it has no neighbour"""
+        nb, has, angle = sides[side]
         phase = np.exp(1j * k * angle[:, None])
-        phi_s = np.fft.irfft(np.fft.rfft(phi[nb], axis=1) * phase, NZ, axis=1)
-        n_s = np.fft.irfft(np.fft.rfft(n[nb], axis=1) * phase, NZ, axis=1)
-        face_up = 0.25 * (phi + above(phi) + phi_s + above(phi_s))
-        face_down = 0.25 * (phi + below(phi) + phi_s + below(phi_s))
+        there = np.fft.irfft(np.fft.rfft(f[nb], axis=1) * phase, NZ, axis=1)
+        return np.where(has[:, None], there, f)
+
+    phi_s = [beside(phi, s) for s in range(4)]
+    n_s = [beside(n, s) for s in range(4)]
+    zero = np.zeros(n.shape)
+    # Half the limited slope of n towards the outer and forward neighbour and in z
+    half = [zero, zero, zero]
+    if second_order:
+        # The neighbours as if at twice the distance of the face on their side
+        at = [
+            n + 2.0 * flat[f"xmap_{name}_face"][:, None] * (n_s[side] - n)
+            for side, name in enumerate(names)
+        ]
+        half = [
+            mc_half_slope(n, at[0], at[1]),
+            mc_half_slope(n, at[3], at[2]),
+            mc_half_slope(n, below(n), above(n)),
+        ]
+    direction = (0, 0, 1, 1)
+    towards = (-1.0, 1.0, 1.0, -1.0)
+    # Difference of the potential between the ends of a face
+    ends = [zero, zero]
+    if poloidal:
+        on_face = [
+            phi + flat[f"xmap_{name}_face"][:, None] * (phi_s[side] - phi)
+            for side, name in enumerate(names)
+        ]
+        ends = [on_face[2] - on_face[3], on_face[1] - on_face[0]]
+
+    own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
+    out = np.zeros(n.shape)
+    up, down = np.zeros(n.shape), np.zeros(n.shape)
+    volume_out, curvature = np.zeros(n.shape), np.zeros(n.shape)
+    dz = 2 * np.pi / NZ
+    for side, name in enumerate(names):
+        nb, has = sides[side][:2]
+        open_face = has if boundary_flux else has & (boundary[nb] == 0)
+        coef = np.where(open_face, flat[f"xmap_{name}_exb"], 0.0)[:, None]
+        face_up = 0.25 * (phi + above(phi) + phi_s[side] + above(phi_s[side]))
+        face_down = 0.25 * (phi + below(phi) + phi_s[side] + below(phi_s[side]))
         flow = coef * (face_up - face_down)
-        out += flow * np.where(flow > 0, n, n_s)
+        if poloidal:
+            between = ends[0] if side < 2 else ends[1]
+            other = beside(between, side)
+            # A radial boundary cell has no neighbours along the field
+            other = np.where((has & (boundary[nb] != 0))[:, None], between, other)
+            g = np.where(open_face, flat[f"xmap_{name}_exb_poloidal"], 0.0)[:, None]
+            flow = flow + dz * g * 0.5 * (between + other)
+        mine = n + towards[side] * half[direction[side]]
+        theirs = n_s[side] - towards[side] * beside(half[direction[side]], side)
+        out += flow * np.where(flow > 0, mine, theirs)
+        volume_out += flow
         up -= coef * (face_up - own_up)
         down -= coef * (face_down - own_down)
-    out += up * np.where(up > 0, n, above(n)) - down * np.where(down > 0, below(n), n)
-    return out / (flat["J"] * 2 * np.pi / NZ)[:, None]
+        if "curl_z" in flat:
+            flux = np.where(has, flat[f"xmap_{name}_curl"], 0.0)
+            curvature += dz * flux[:, None] * 0.5 * (phi + phi_s[side])
+    out += up * np.where(up > 0, n + half[2], above(n - half[2]))
+    out -= down * np.where(down > 0, below(n + half[2]), n - half[2])
+    if "curl_z" in flat:
+        curvature += flat["curl_z"][:, None] * (own_up - own_down)
+        out += n * (curvature - (volume_out + up - down))
+    return out / (flat["J"] * dz)[:, None]
 
 
 write_faces("faces.nc")
@@ -167,7 +251,7 @@ density = 1 + a["n_a"] * np.cos(Z + a["n_p"]) + 0.1 * np.sin(3 * Z - a["n_p"])
 potential = (
     a["p_a"] * np.sin(Z + a["p_p"]) + 0.5 * a["p_a"] * np.cos(2 * Z) + a["p_c"]
 )  # / 50 V
-rate = exb_advection(flat, ncolumns, density, potential)
+rate = exb_advection(flat, ncolumns, density, potential, True)
 
 success = True
 for nproc in (1, 2):

@@ -32,13 +32,14 @@ maps with a shift in z, neighbours across the field through the faces.
 
 ## What it does not have, compared with `examples/tokamak-3D/tcv-x21`
 
-- Poloidal E x B flows (the E x B advection here is the part from
-  variation in z, as in the x-z bracket). The curvature terms are complete.
 - `polarisation_drift`, `diamagnetic_drift`, `classical_diffusion`,
   perpendicular ion viscosity, and the dissipation options of `vorticity`
   (`phi_sheath_dissipation`, `damp_core_vorticity`, `phi_boundary_relax`): `vorticity` stops with an
   error if one of them is on.
-- E x B advection is first-order upwind.
+- E x B advection takes the advected field on the faces from the slope
+  limiter of the build (second order where smooth), and includes the flows of
+  the potential at one z (poloidal E x B flows), as the field-aligned
+  operators do with `poloidal_flows = true`.
 - 60 kW in the shipped example, 160 kW here.
 
 ## Settings that are there to keep it running
@@ -79,9 +80,10 @@ PETSc needs nothing beyond its own sequential LU. One thread per MPI rank
 
 ## Run
 
-The grid file `tcvx21_goat_map_v7_turb_floor.grd.nc` is not in the repository (it is
+The grid file `tcvx21_goat_map_v8_turb_floor.grd.nc` is not in the repository (it is
 made with `zoidberg.shiftedmap.recast_faces` from a GOAT mesh, plus the
-initial state). Put it next to the `data` directory and run
+initial state; the poloidal E x B flows need `xmap_*_exb_poloidal` and
+`xmap_*_face` from a recent zoidberg). Put it next to the `data` directory and run
 from there:
 
     mpirun -np 64 build-hermes/hermes-3 -d data

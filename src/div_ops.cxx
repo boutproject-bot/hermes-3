@@ -126,12 +126,12 @@ Field3D Div_n_bxGrad_f_B_XPPM(const Field3D& n, const Field3D& f, bool bndry_flu
     // A list of cells (shiftedmap) whose grid gives each face a coefficient
     // for the ExB flow: BOUT++ takes the flow through the faces. The x and z
     // neighbours in index space used below are unrelated cells on a list.
-    // First order, and without the flow of an axisymmetric potential along
-    // the flux surfaces (poloidal).
+    // n on the faces comes from the slope limiter of the build.
     const auto& units = Options::root()["units"];
     static const FV::ExBAdvectionShiftedMap exb{mesh, units["meters"].as<BoutReal>(),
                                                 units["Tesla"].as<BoutReal>()};
-    return exb(n, f, bndry_flux);
+    return exb(n, f, bndry_flux, poloidal,
+               [](FV::Stencil1D& cell) { hermes::Limiter{}(cell); });
   }
 
   if (mesh->isUnstructured()) {

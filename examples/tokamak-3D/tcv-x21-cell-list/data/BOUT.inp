@@ -15,7 +15,7 @@ MZ = 81
 zperiod = 5
 
 [mesh]
-file = "tcvx21_goat_map_v7_turb_floor.grd.nc"
+file = "tcvx21_goat_map_v8_turb_floor.grd.nc"
 extrapolate_y = false
 
 [mesh:paralleltransform]
@@ -48,7 +48,7 @@ diamagnetic = true
 diamagnetic_polarisation = false
 average_atomic_mass = 2
 exb_advection_simplified = true
-poloidal_flows = false
+poloidal_flows = true
 bndry_flux = false
 split_n0 = false
 vort_dissipation = true    # dissipation along the field; the tokamak-3D/tcv-x21 example has only the next one
