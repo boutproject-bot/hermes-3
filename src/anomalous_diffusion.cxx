@@ -63,7 +63,11 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
                  .withDefault<bool>(false);
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
-    dagp_op = FCI::getDagp_fv(mesh, rho_s0);
+    if (mesh->isUnstructured()) {
+      dagp_us_op = FV::Div_a_Grad_perp_FCI_unstructured::create(mesh, rho_s0);
+    } else {
+      dagp_op = FCI::getDagp_fv(mesh, rho_s0);
+    }
   }
 
   substitutePermissions("name", {name});
@@ -125,6 +129,40 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
       T2D(r.ind, mesh->yend + 1) = T2D(r.ind, mesh->yend);
       V2D(r.ind, mesh->yend + 1) = V2D(r.ind, mesh->yend);
     }
+  }
+
+  if (N.isFci() and mesh->isUnstructured()) {
+    // All terms in one call, so that terms with the same f share the face
+    // gradient. No flows are set: the operator has no flows through x and y
+    // cell faces on unstructured meshes, only the R and Z components of the
+    // cell-averaged flux vector (a flux density), which must not be saved as
+    // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
+    // which would read the flows, refuses unstructured meshes
+    std::vector<FV::Div_a_Grad_perp_FCI_unstructured::Term> terms;
+    std::vector<std::string> targets; // State source of each term
+    auto term = [&](const std::string& target, Field3D a, const Field3D& f) {
+      terms.push_back({std::move(a), &f});
+      targets.push_back(target);
+    };
+    if (include_D) {
+      auto AA = get<BoutReal>(species["AA"]);
+      term("density_source", anomalous_D, N);
+      term("momentum_source", AA * V * anomalous_D, N);
+      term("energy_source", (3. / 2) * T * anomalous_D, N);
+    }
+    if (include_chi) {
+      term("energy_source", anomalous_chi * N, T);
+    }
+    if (include_nu) {
+      auto AA = get<BoutReal>(species["AA"]);
+      term("momentum_source", anomalous_nu * AA * N, V);
+    }
+    const std::vector<Field3D> sources =
+        dagp_us_op->apply(terms, nullptr, nullptr, false);
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+      add(species[targets[i]], sources[i]);
+    }
+    return;
   }
 
   Field3D flow_xlow, flow_ylow; // Flows through cell faces

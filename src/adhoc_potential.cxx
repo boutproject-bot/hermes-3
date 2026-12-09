@@ -2,6 +2,7 @@
 
 #include "../include/component.hxx"
 #include "../include/guarded_options.hxx"
+#include "../include/hermes_utils.hxx"
 #include "../include/permissions.hxx"
 
 #include <bout/bout_types.hxx>
@@ -19,6 +20,9 @@ using bout::globals::mesh;
 AdhocPotential::AdhocPotential(std::string name, Options& alloptions,
                                Solver* UNUSED(solver))
     : NamedComponent(name, {readWrite("fields:phi")}) {
+  // The potential would only drive the ExB advection, which is not
+  // implemented on unstructured grids
+  requireStructuredMesh("Component adhoc_potential");
 
   Options& units = alloptions["units"];
   const BoutReal Tnorm = units["eV"];

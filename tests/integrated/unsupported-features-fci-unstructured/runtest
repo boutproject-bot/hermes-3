@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+
+# Components and options that use structured (index-space) perpendicular
+# operators, boundary loops, Laplacian inversions or Jacobian colouring
+# must stop with a clear error on unstructured FCI grids instead of giving
+# silently wrong results; so must the users of FV::Div_par_K_Grad_par, which
+# needs the Jacobian J as the cell volume, and a parallel transform other
+# than FCI. Also checks that the base input runs, that an expression in the
+# index coordinate x stops (and only warns with
+# input:allow_index_coordinates = true), and that the removed option
+# use_petsc_operator stops with an error that names its replacement.
+
+import sys
+from pathlib import Path
+
+from boututils.run_wrapper import launch, shell
+
+GUARD = "is not supported on unstructured FCI grids"
+
+
+def guard(what):
+    """Full message of requireStructuredMesh(what) (StructuredOnly::stencils):
+    names the guard that fired and its reason"""
+    return (
+        f"{what} {GUARD}: it needs structured (index-space) stencils, boundary "
+        "loops or a Laplacian inversion"
+    )
+
+
+def guard_j(what):
+    """Full message of requireStructuredMesh(what, ..., StructuredOnly::jacobian)"""
+    return (
+        f"{what} {GUARD}: it uses FV::Div_par_K_Grad_par, which needs the Jacobian "
+        "J as the cell volume (not provided by unstructured grids)"
+    )
+
+
+COLOURING = "Jacobian colouring is not supported on unstructured meshes"
+INDEX_COORDINATE = "uses the index coordinate x or z on an unstructured mesh"
+# Only in the error, not in the warning
+INDEX_ERROR = "or set input:allow_index_coordinates = true"
+# braginskii_conduction, for any value of the removed option
+PETSC_OPERATOR = (
+    "The option use_petsc_operator has been removed. Remove it from the input; "
+    "for the PETSc support-operator method set conduction_method = petscoperator"
+)
+WALL_NODES = (
+    "holds Dirichlet wall nodes, which only 'dirichlet_node(value)' sets correctly"
+)
+
+NOT_FCI = "Unstructured grids need mesh:paralleltransform:type = fci"
+# Components built only with 2D metrics
+NOT_3D = "This not (yet) compatible with 3D metrics"
+
+# (name, command-line options, expect failure, expected text)
+CASES = [
+    ("base input", "", False, None),
+    (
+        "parallel transform not FCI",
+        # xzinterpolation is then unused
+        "mesh:paralleltransform:type=identity input:error_on_unused_options=false",
+        True,
+        NOT_FCI,
+    ),
+    ("index coordinate x", "'Nh+:function=1+0.1*x'", True, INDEX_ERROR),
+    (
+        "index coordinate x, allowed",
+        "'Nh+:function=1+0.1*x' input:allow_index_coordinates=true",
+        False,
+        INDEX_COORDINATE,
+    ),
+    (
+        "neutral_mixed",
+        "hermes:components=h+,d d:type=neutral_mixed d:AA=2",
+        True,
+        guard("Component neutral_mixed"),
+    ),
+    (
+        "classical_diffusion",
+        "hermes:components=h+,classical_diffusion",
+        True,
+        guard("Component classical_diffusion"),
+    ),
+    ("vorticity", "hermes:components=h+,vorticity", True, guard("Component vorticity")),
+    (
+        "relax_potential",
+        "hermes:components=h+,relax_potential",
+        True,
+        guard("Component relax_potential"),
+    ),
+    (
+        "electromagnetic",
+        "hermes:components=h+,electromagnetic",
+        True,
+        guard("Component electromagnetic"),
+    ),
+    (
+        "polarisation_drift",
+        "hermes:components=h+,polarisation_drift",
+        True,
+        guard("Component polarisation_drift"),
+    ),
+    (
+        "adhoc_potential",
+        "hermes:components=h+,adhoc_potential",
+        True,
+        guard("Component adhoc_potential"),
+    ),
+    (
+        "diamagnetic_drift",
+        "hermes:components=h+,diamagnetic_drift",
+        True,
+        guard("Component diamagnetic_drift"),
+    ),
+    (
+        "ion viscosity (perpendicular)",
+        (
+            "hermes:components=h+,braginskii_ion_viscosity "
+            "braginskii_ion_viscosity:perpendicular=true"
+        ),
+        True,
+        guard("braginskii_ion_viscosity:perpendicular"),
+    ),
+    (
+        "SOL recycling",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:sol_recycle=true"
+        ),
+        True,
+        guard("SOL recycling (sol_recycle)"),
+    ),
+    (
+        "target recycling",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:target_recycle=true"
+        ),
+        True,
+        guard("Target recycling (target_recycle)"),
+    ),
+    (
+        "PFR recycling",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:pfr_recycle=true"
+        ),
+        True,
+        guard("PFR recycling (pfr_recycle)"),
+    ),
+    (
+        "neutral pump",
+        (
+            "hermes:components=h+,recycling recycling:species=h+ "
+            "h+:recycle_as=h+ h+:neutral_pump=true"
+        ),
+        True,
+        guard("Neutral pump (neutral_pump)"),
+    ),
+    (
+        "neutral_boundary_sol",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_sol=true"
+        ),
+        True,
+        guard("neutral_boundary_sol"),
+    ),
+    (
+        "neutral_boundary_pfr",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "neutral_boundary h+:temperature=5 h+:neutral_boundary_pfr=true"
+        ),
+        True,
+        guard("neutral_boundary_pfr"),
+    ),
+    # Built only with 2D metrics (refused there by requireStructuredMesh);
+    # unstructured grids need 3D metrics, where the component is unavailable
+    (
+        "neutral_full_velocity",
+        "hermes:components=h+,d d:type=neutral_full_velocity d:AA=2",
+        True,
+        NOT_3D,
+    ),
+    (
+        "low_n_diffuse_perp",
+        "h+:low_n_diffuse_perp=true",
+        True,
+        guard("low_n_diffuse_perp"),
+    ),
+    ("hyper_z", "h+:hyper_z=0.1", True, guard("hyper_z")),
+    (
+        "neumann_boundary_average_z",
+        "Nh+:neumann_boundary_average_z=true",
+        True,
+        guard("neumann_boundary_average_z"),
+    ),
+    (
+        "evolve_pressure low_T_diffuse_perp",
+        (
+            "h+:type=evolve_density,evolve_pressure,anomalous_diffusion "
+            "'Ph+:bndry_xin=dirichlet_node(1.0)' 'Ph+:bndry_xout=dirichlet_node(1.0)' "
+            "h+:low_T_diffuse_perp=true"
+        ),
+        True,
+        guard("low_T_diffuse_perp"),
+    ),
+    (
+        "evolve_pressure hyper_z_T",
+        (
+            "h+:type=evolve_density,evolve_pressure,anomalous_diffusion "
+            "'Ph+:bndry_xin=dirichlet_node(1.0)' 'Ph+:bndry_xout=dirichlet_node(1.0)' "
+            "h+:hyper_z_T=0.1"
+        ),
+        True,
+        guard("hyper_z_T"),
+    ),
+    (
+        "evolve_momentum low_p_diffuse_perp",
+        (
+            "h+:type=fixed_density,evolve_momentum h+:density=1e18 "
+            "'NVh+:bndry_xin=dirichlet_node(0.0)' 'NVh+:bndry_xout=dirichlet_node(0.0)' "
+            "'Vh+:bndry_xin=dirichlet_node(0.0)' 'Vh+:bndry_xout=dirichlet_node(0.0)' "
+            "h+:low_p_diffuse_perp=true"
+        ),
+        True,
+        guard("low_p_diffuse_perp"),
+    ),
+    # low_n_coeff, set by evolve_density, is also used by evolve_pressure,
+    # evolve_energy and evolve_momentum
+    ("low_n_diffuse", "h+:low_n_diffuse=true", True, guard_j("low_n_diffuse")),
+    (
+        "neutral_parallel_diffusion",
+        (
+            "hermes:components=h+,neutral_parallel_diffusion "
+            "neutral_parallel_diffusion:dneut=1"
+        ),
+        True,
+        guard_j("Component neutral_parallel_diffusion"),
+    ),
+    (
+        "solkit_neutral_parallel_diffusion",
+        "hermes:components=h+,solkit_neutral_parallel_diffusion",
+        True,
+        guard_j("Component solkit_neutral_parallel_diffusion"),
+    ),
+    (
+        "simple_conduction",
+        (
+            "h+:type=evolve_density,fixed_temperature,anomalous_diffusion,"
+            "simple_conduction h+:temperature=5"
+        ),
+        True,
+        guard_j("Component simple_conduction"),
+    ),
+    (
+        "binormal_stpm",
+        "hermes:components=h+,binormal_stpm",
+        True,
+        guard_j("Component binormal_stpm"),
+    ),
+    (
+        "use_petsc_operator = true (removed)",
+        "hermes:components=h+,braginskii_conduction use_petsc_operator=true",
+        True,
+        PETSC_OPERATOR,
+    ),
+    (
+        "use_petsc_operator = false (removed)",
+        "hermes:components=h+,braginskii_conduction use_petsc_operator=false",
+        True,
+        PETSC_OPERATOR,
+    ),
+    ("ordinary x boundary at wall nodes", "Nh+:bndry_xin=neumann", True, WALL_NODES),
+    (
+        "Jacobian colouring (SNES backward Euler)",
+        "solver:type=beuler solver:use_coloring=true",
+        True,
+        COLOURING,
+    ),
+]
+
+failures = []
+log = []
+for name, options, expect_failure, text in CASES:
+    shell("rm -f data/BOUT.dmp.*.nc")
+    status, out = launch(f"../../../hermes-3 -q {options}", nproc=1, pipe=True)
+    log.append(f"==== {name}: {options}\n{out}")
+    ok = (status != 0) == expect_failure and (text is None or text in out)
+    result = "stopped" if status != 0 else "ran"
+    print(f"{name:50s} {result:8s} {'PASS' if ok else 'FAIL'}")
+    if not ok:
+        failures.append(name)
+
+Path("run.log").write_text("\n".join(log))
+
+if failures:
+    print(" => Test failed:", ", ".join(failures))
+    sys.exit(1)
+print(" => Test passed")
+sys.exit(0)

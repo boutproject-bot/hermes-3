@@ -1,0 +1,45 @@
+# Parallel (K2) heat conduction on an unstructured FCI grid with Dirichlet
+# x walls that the field lines cross (radial field component), electrons
+# only with fixed density. The runtest runs it on 1 rank and on 2 ranks split
+# in x (NXPE = 2) and compares the two.
+
+nout = 5
+timestep = 10
+
+[mesh]
+file = "walls.fci.nc"
+extrapolate_y = false
+
+[mesh:paralleltransform]
+type = fci
+
+[mesh:paralleltransform:xzinterpolation]
+type = precomputed
+
+[input:grid_variables]
+R = field3d
+Z = field3d
+
+[solver]
+type = pvode
+mxstep = 100000
+rtol = 1e-10
+atol = 1e-14
+
+[hermes]
+components = e, braginskii_collisions, braginskii_conduction
+
+Nnorm = 1e19
+Bnorm = 1
+Tnorm = 50
+
+[e]
+type = fixed_density, evolve_pressure
+charge = -1.0
+AA = 1.0 / 1836.0
+density = 1e19
+
+[Pe]
+bndry_xin = dirichlet_node(0.01)
+bndry_xout = dirichlet_node(0.01)
+function = 0.01 + 0.99 * exp(-((gridvar:R - 2) / 0.2)^2) * (1 + 0.3 * sin(6.283185307179586 * gridvar:Z))

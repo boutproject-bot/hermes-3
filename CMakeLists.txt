@@ -307,6 +307,52 @@ if(HERMES_TESTS)
       PRE_BUILD
       COMMAND ${PYTHON_EXECUTABLE} create_fci_grids.py
       WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids)
+
+    # Unstructured FCI grids need zoidberg.unstructured, which the released
+    # zoidberg does not have yet. bout++Config.cmake does not export a zoidberg
+    # variable, so check here.
+    execute_process(
+      COMMAND
+        ${PYTHON_EXECUTABLE} -c
+        "import importlib.util as u; exit(u.find_spec('zoidberg.unstructured') is None)"
+      RESULT_VARIABLE zoidberg_unstructured_missing
+      OUTPUT_QUIET ERROR_QUIET)
+    # Grids with curved walls are meshed with gmsh
+    execute_process(
+      COMMAND ${PYTHON_EXECUTABLE} -c
+              "import importlib.util as u; exit(u.find_spec('gmsh') is None)"
+      RESULT_VARIABLE gmsh_missing
+      OUTPUT_QUIET ERROR_QUIET)
+    if(gmsh_missing EQUAL 0)
+      set(gmsh_FOUND ON)
+    else()
+      set(gmsh_FOUND OFF)
+      message(
+        STATUS "gmsh not found: skipping unstructured tests with curved walls")
+    endif()
+    if(zoidberg_unstructured_missing EQUAL 0)
+      set(zoidberg_unstructured_FOUND ON)
+      add_custom_command(
+        TARGET setup-test
+        PRE_BUILD
+        COMMAND ${PYTHON_EXECUTABLE} create_unstructured_grids.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured)
+      # Grid cache logic of create_unstructured_grids.py
+      add_test(
+        NAME grid-cache-fci-unstructured
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/grids/fci_unstructured
+        COMMAND
+          ${PYTHON_EXECUTABLE} -m pytest -q -o
+          cache_dir=${CMAKE_CURRENT_BINARY_DIR}/.pytest_cache_grid
+          test_grid_cache.py)
+      set_tests_properties(grid-cache-fci-unstructured PROPERTIES LABELS
+                                                                  integration)
+    else()
+      set(zoidberg_unstructured_FOUND OFF)
+      message(
+        STATUS
+          "zoidberg.unstructured not found: skipping unstructured FCI tests")
+    endif()
     file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/grids
          ${CMAKE_CURRENT_BINARY_DIR}/grids SYMBOLIC)
   endif()
@@ -319,11 +365,38 @@ if(HERMES_TESTS)
   #   `CONFLICTS` to negate the variable, rather than `NOT VARIABLE`)
   #
   # * CONFLICTS: list of variables that must be false to enable test
+  find_package(Git QUIET) # to check that test inputs are tracked
   function(hermes_add_integrated_test TESTNAME)
+    # GENERATES_INPUT: the runtest writes data/BOUT.inp itself. NO_INPUT: the
+    # test has no data/BOUT.inp (e.g. it runs other directories).
+    set(options GENERATES_INPUT NO_INPUT)
     set(oneValueArgs DOWNLOAD DOWNLOAD_NAME TEST_EXECUTABLE)
     set(multiValueArgs REQUIRES CONFLICTS)
     cmake_parse_arguments(HERMES_TEST_OPTIONS "${options}" "${oneValueArgs}"
                           "${multiValueArgs}" ${ARGN})
+
+    # Every other test needs a data/BOUT.inp tracked by git: an untracked local
+    # copy would let the test pass here and fail in a fresh clone.
+    if(NOT HERMES_TEST_OPTIONS_GENERATES_INPUT AND NOT
+                                                   HERMES_TEST_OPTIONS_NO_INPUT)
+      set(_input tests/integrated/${TESTNAME}/data/BOUT.inp)
+      if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${_input})
+        message(
+          FATAL_ERROR "Test ${TESTNAME} has no ${_input}. Add it, or "
+                      "register the test with GENERATES_INPUT or NO_INPUT")
+      endif()
+      if(GIT_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
+        execute_process(
+          COMMAND ${GIT_EXECUTABLE} ls-files --error-unmatch ${_input}
+          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+          RESULT_VARIABLE _untracked
+          OUTPUT_QUIET ERROR_QUIET)
+        if(_untracked)
+          message(FATAL_ERROR "Test ${TESTNAME}: ${_input} is not tracked by "
+                              "git (check .gitignore)")
+        endif()
+      endif()
+    endif()
 
     foreach(REQUIREMENT IN LISTS HERMES_TEST_OPTIONS_REQUIRES)
       if(NOT ${REQUIREMENT})
@@ -421,7 +494,7 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(2D-production CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(2D-energy CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(2D-recycling CONFLICTS BOUT_USE_METRIC_3D)
-  hermes_add_integrated_test(examples CONFLICTS BOUT_USE_METRIC_3D)
+  hermes_add_integrated_test(examples NO_INPUT CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(component-order CONFLICTS BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-selflimiting-source)
   hermes_add_integrated_test(1D-density-fci REQUIRES BOUT_USE_METRIC_3D)
@@ -436,6 +509,106 @@ if(HERMES_TESTS)
   hermes_add_integrated_test(2D-fluid-anomalous-fci REQUIRES BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-conduction-fci REQUIRES BOUT_USE_METRIC_3D)
   hermes_add_integrated_test(1D-golden-answer-fci REQUIRES BOUT_USE_METRIC_3D)
+
+  # Unstructured-mesh counterparts of the FCI MMS tests
+  foreach(
+    test
+    1D-density-fci
+    1D-momentum-fci
+    1D-pressure-fci
+    1D-ionviscosity-fci
+    1D-electronviscosity-fci
+    1D-conduction-fci
+    2D-density-anomalous-fci
+    2D-fluid-anomalous-fci
+    1D-golden-answer-fci)
+    hermes_add_integrated_test(
+      ${test}-unstructured GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
+      BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  endforeach()
+  # Variant with Dirichlet x walls (wall nodes held at the solution)
+  hermes_add_integrated_test(
+    2D-density-anomalous-fci-unstructured-walls GENERATES_INPUT REQUIRES
+    BOUT_USE_METRIC_3D BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Energy conservation of parallel conduction (closed field lines)
+  hermes_add_integrated_test(
+    conduction-conservation-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Two ranks split in x: K2 conduction with Dirichlet walls, 1 vs 2 ranks
+  hermes_add_integrated_test(
+    conduction-walls-fci-unstructured-np2 REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Solver work of an unstructured run against its structured counterpart
+  hermes_add_integrated_test(
+    solver-statistics-fci-unstructured GENERATES_INPUT REQUIRES
+    BOUT_USE_METRIC_3D BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Heat balance of sheaths and support-operator conduction
+  hermes_add_integrated_test(
+    sheath-heat-balance-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Parallel heat exchange with Dirichlet wall nodes (accounting)
+  hermes_add_integrated_test(
+    wall-exchange-fci-unstructured REQUIRES BOUT_USE_METRIC_3D BOUT_HAS_PETSC
+    zoidberg_unstructured_FOUND)
+  # Unsupported components and options stop with a clear error
+  hermes_add_integrated_test(
+    unsupported-features-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Maximum principle for diffusion between curved Dirichlet walls
+  hermes_add_integrated_test(
+    maximum-principle-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
+  # Reference electron-ion input on matching structured and unstructured grids
+  hermes_add_integrated_test(
+    reference-input-fci-unstructured REQUIRES BOUT_USE_METRIC_3D BOUT_HAS_PETSC
+    zoidberg_unstructured_FOUND)
+  # Field lines that leave through the walls of the poloidal planes
+  hermes_add_integrated_test(
+    wall-hits-fci-unstructured REQUIRES BOUT_USE_METRIC_3D BOUT_HAS_PETSC
+    zoidberg_unstructured_FOUND)
+  # Reference input on a wall-node grid: 1 vs 2 ranks (x and y split), and
+  # zero ExB advection with the potential set
+  hermes_add_integrated_test(
+    wall-hits-fci-unstructured-np2 GENERATES_INPUT REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Cylindrical field lines into Dirichlet walls: balances with sheath losses
+  hermes_add_integrated_test(
+    wall-hits-cylindrical-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Flow diagnostics do not contain perpendicular flux components
+  hermes_add_integrated_test(
+    flow-diagnostics-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Insulating walls: perpendicular transport keeps particles and energy
+  hermes_add_integrated_test(
+    insulating-walls-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND)
+  # Closed Dommaschk domain without parallel flow: particles and energy are
+  # conserved to round-off
+  hermes_add_integrated_test(
+    conservation-closed-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
+  # The same with parallel advection: advective non-conservation as
+  # regression bounds and benchmark (writes conservation_advection_baseline.json).
+  # Local benchmark, not run by CI (label benchmark, not integration): run it
+  # with ctest -L benchmark. Seven runs, about 4 min on a lightly loaded
+  # machine; the first run also creates its refined grids (a few minutes)
+  hermes_add_integrated_test(
+    conservation-closed-advection-fci-unstructured REQUIRES BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC zoidberg_unstructured_FOUND gmsh_FOUND)
+  if(TEST conservation-closed-advection-fci-unstructured)
+    set_tests_properties(conservation-closed-advection-fci-unstructured
+                         PROPERTIES LABELS benchmark TIMEOUT 1200)
+  endif()
+  # Variant on a gmsh annulus with two curved Dirichlet walls
+  hermes_add_integrated_test(
+    2D-density-anomalous-fci-unstructured-annulus
+    GENERATES_INPUT
+    REQUIRES
+    BOUT_USE_METRIC_3D
+    BOUT_HAS_PETSC
+    zoidberg_unstructured_FOUND
+    gmsh_FOUND)
 
   option(HERMES_UNIT_TESTS "Build the unit tests" ON)
   option(HERMES_DIVOPS_MMS_TESTS "Build the differential operator MMS tests" ON)

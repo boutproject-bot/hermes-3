@@ -66,6 +66,11 @@ recommended way to build Hermes-3 links to the SUNDIALS library:
       cd build
       ctest
 
+   A plain ``ctest`` also runs the benchmarks (label ``benchmark``, currently
+   ``conservation-closed-advection-fci-unstructured``: several minutes, and its first run
+   creates its grids). To skip them, run ``ctest -L integration`` and ``ctest -L unit`` (as CI
+   does) or ``ctest -LE benchmark``; ``ctest -L benchmark`` runs only the benchmarks.
+
 .. important::
    The tests require an activated Python environment with `boutdata`, `xhermes` and their dependencies
    (see https://hermes3.readthedocs.io/en/latest/postprocessing.html). They can be installed with `pip`.

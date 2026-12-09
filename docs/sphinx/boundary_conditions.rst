@@ -317,6 +317,62 @@ sheath_boundary_insulating
 
 WIP
 
+.. _sec-sheath_boundary_fci:
+
+sheath_boundary_fci
+^^^^^^^^^^^^^^^^^^^
+
+Sheath boundary for FCI meshes (structured and unstructured). The sheath
+acts at the parallel boundary points: the cells from which a field line
+leaves the domain through a wall before it reaches the next poloidal plane.
+The Bohm condition, the sheath heat transmission (``gamma_e``, ``gamma_i``)
+and the extrapolation of density, temperature and pressure are applied
+there, on the face half way along the field line.
+
+Which wall hits are part of the parallel boundary is selected in the
+``[mesh]`` section, not with ``lower_y`` / ``upper_y`` (these are not read on
+FCI meshes):
+
+.. code-block:: ini
+
+   [mesh]
+   outer_x = true   # Field lines that leave through the outer x wall (default true)
+   inner_x = false  # Field lines that leave through the inner x wall (default false)
+
+With the defaults, field lines that hit the **inner** wall are not in the
+parallel boundary: no sheath condition is applied where they end. Set ``mesh:inner_x = true`` if field lines
+end on the inner wall (e.g. a limiter or a slab with a radial field
+component, as in ``tests/integrated/wall-hits-fci-unstructured``). On
+unstructured grids the inner and the outer wall are the two walls marked in
+the grid file (zoidberg ``UnstructuredPoloidalGrid.walls``).
+
+With ``always_set_phi = true`` the component sets the potential ``phi``. On
+unstructured grids ExB advection is not implemented: it is zero (with a
+warning), while the parallel electric field still acts on the ions.
+
+The extrapolation of density, temperature and pressure into the guard cell
+is set with ``density_boundary_mode``, ``temperature_boundary_mode`` and
+``pressure_boundary_mode``. With :math:`last` the value in the boundary cell
+and :math:`previous` the value one cell further from the wall, the modes are:
+
+- 1: ExponentialFree (default)
+   :math:`guard = last^2 / previous`, as for ``sheath_boundary_simple``, but
+   bounded. If :math:`previous` falls below 0.1 :math:`last`, the guard value
+   goes linearly from :math:`10\,last` at :math:`previous = 0.1\,last` down to
+   :math:`last` at :math:`previous = 0`. If :math:`previous \le 0` (or
+   :math:`last \le 0`) the guard value is :math:`last` (Neumann). The guard
+   value is therefore continuous in :math:`previous` and never exceeds
+   :math:`10\,last`. This keeps the solver from stalling when interpolation
+   makes :math:`previous` very small or negative.
+
+- 0: LimitFree
+   As mode 1, except that :math:`previous < last` gives Neumann
+   (:math:`guard = last`), i.e. the guard value never exceeds :math:`last`.
+
+- 2: LinearFree
+   :math:`guard = 2\,last - previous`. This can be negative. If
+   :math:`previous < 10^{-10}` the guard value is :math:`last`.
+
 
 
 .. _sec-recycling:

@@ -27,6 +27,9 @@ NeutralBoundary::NeutralBoundary(std::string name, Options& alloptions,
                 .withDefault<bool>(true);
   sol = options["neutral_boundary_sol"].doc("Boundary on SOL?").withDefault<bool>(false);
   pfr = options["neutral_boundary_pfr"].doc("Boundary on PFR?").withDefault<bool>(false);
+  // The SOL and PFR boundaries loop over the x guard cells
+  requireStructuredMesh("neutral_boundary_sol", sol);
+  requireStructuredMesh("neutral_boundary_pfr", pfr);
 
   target_energy_refl_factor = options["target_energy_refl_factor"]
                                   .doc("Fraction of energy retained by neutral particles "
