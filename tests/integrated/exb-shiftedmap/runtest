@@ -36,11 +36,14 @@ if not hasattr(shiftedmap, "recast_faces"):
 
 def write_faces(path):
     """NR flux tubes of NP cells between two targets, tube 0 at the core
-    boundary, as a flat-cell grid file (variables us_*)"""
+    boundary, as a flat-cell grid file (variables us_*). The cells are
+    quadrilaterals with shared vertices on a skewed grid, so that the E x B
+    flows come from the ends of the faces"""
     rng = np.random.default_rng(5)
     ncells = NR * NP
     cells = rng.permutation(ncells).reshape(NR, NP)
     faces, ghosts = [], []  # faces: L, R, kind, flux, kpar, tiso
+    ends = []  # the two vertices of each face, (r, p) on the grid of vertices
 
     def ghost(kind):
         ghosts.append(kind)
@@ -54,12 +57,16 @@ def write_faces(path):
                 faces.append((c, cells[r, p + 1], 0, flux, 2.0 + r + p, 0.4))
             else:
                 faces.append((c, ghost(2), 2, flux, 0.0, 0.0))
+            ends.append(((r, p + 1), (r + 1, p + 1)))
             if p == 0:
                 faces.append((c, ghost(2), 2, -flux, 0.0, 0.0))
+                ends.append(((r, 0), (r + 1, 0)))
             if r + 1 < NR:
                 faces.append((cells[r + 1, p], c, 0, 0.0, 0.0, 1.0))
+                ends.append(((r + 1, p), (r + 1, p + 1)))
             if r == 0:
                 faces.append((c, ghost(1), 1, 0.0, 0.0, 0.9))
+                ends.append(((0, p), (0, p + 1)))
     nall = ncells + len(ghosts)
     radial = np.zeros(nall, int)
     radial[cells.ravel()] = np.repeat(np.arange(NR), NP)
@@ -85,14 +92,62 @@ def write_faces(path):
     v["us_face_Bp"] = 0.2 + 0.3 * rng.random(len(faces))
     angle = 2 * np.pi * rng.random(nall)
     v["us_bR"], v["us_bZ"] = 0.1 * np.cos(angle), 0.1 * np.sin(angle)
+
+    # The vertices, moved at random; the field runs along p
+    def vertex(r, p):
+        return r * (NP + 1) + p
+
+    grid_r, grid_p = np.meshgrid(np.arange(NR + 1), np.arange(NP + 1), indexing="ij")
+    corner_r = 0.9 + 0.015 * grid_r + 0.003 * grid_p + 0.003 * rng.random(grid_r.shape)
+    corner_z = 0.02 * grid_p + 0.006 * grid_r + 0.0015 * grid_r**2
+    corner_z = corner_z + 0.003 * rng.random(grid_r.shape)
+    v["us_vertex_R"], v["us_vertex_Z"] = corner_r.ravel(), corner_z.ravel()
+    rows = np.array(
+        [
+            [vertex(r, p), vertex(r + 1, p), vertex(r + 1, p + 1), vertex(r, p + 1)]
+            for r in range(NR)
+            for p in range(NP)
+        ]
+    )
+    v["us_cell_vertices"] = rows
+    v["us_logical"] = np.concatenate([cells.ravel(), np.arange(ncells, nall)])
+    v["us_face_v1"] = np.array([vertex(*a) for a, _ in ends])
+    v["us_face_v2"] = np.array([vertex(*b) for _, b in ends])
+    # Cell centres: the mean of the vertices; a ghost cell on its face
+    boundary_face = v["us_face_kind"] != 0
+    for axis in "RZ":
+        corner = v[f"us_vertex_{axis}"]
+        mid = 0.5 * (corner[v["us_face_v1"]] + corner[v["us_face_v2"]])
+        v[f"us_{axis}"][cells.ravel()] = corner[rows].mean(axis=1)
+        v[f"us_{axis}"][v["us_face_R"][boundary_face]] = mid[boundary_face]
+    # Length and normal (from L to R) of each face
+    along_r = v["us_vertex_R"][v["us_face_v2"]] - v["us_vertex_R"][v["us_face_v1"]]
+    along_z = v["us_vertex_Z"][v["us_face_v2"]] - v["us_vertex_Z"][v["us_face_v1"]]
+    v["us_face_length"] = np.hypot(along_r, along_z)
+    normal_r = along_z / v["us_face_length"]
+    normal_z = -along_r / v["us_face_length"]
+    left, right = v["us_face_L"], v["us_face_R"]
+    towards = (v["us_R"][right] - v["us_R"][left]) * normal_r
+    towards += (v["us_Z"][right] - v["us_Z"][left]) * normal_z
+    v["us_face_nR"] = np.sign(towards) * normal_r
+    v["us_face_nZ"] = np.sign(towards) * normal_z
+    dims = {
+        "us_vertex_R": ("us_vertex",),
+        "us_vertex_Z": ("us_vertex",),
+        "us_cell_vertices": ("us_real", "us_nv"),
+        "us_logical": ("us_logical",),
+    }
     with Dataset(path, "w") as d:
         d.createDimension("us_cell", nall)
         d.createDimension("us_face", len(faces))
+        d.createDimension("us_vertex", len(v["us_vertex_R"]))
+        d.createDimension("us_real", ncells)
+        d.createDimension("us_nv", 4)
+        d.createDimension("us_logical", nall)
         for var, value in v.items():
-            dim = "us_face" if var.startswith("us_face") else "us_cell"
-            d.createVariable(var, "i4" if value.dtype.kind == "i" else "f8", (dim,))[
-                ...
-            ] = value
+            dim = ("us_face",) if var.startswith("us_face") else ("us_cell",)
+            kind = "i4" if value.dtype.kind == "i" else "f8"
+            d.createVariable(var, kind, dims.get(var, dim))[...] = value
 
 
 def mc_half_slope(c, m, p):
@@ -131,8 +186,9 @@ def exb_advection(
     (poloidal) the coefficient of the potential at one z times its
     difference between the ends of the face. n is that on the face from the
     cell the flow leaves, with the slope of the MC limiter (second_order).
-    If the grid has the flux of curl(b / B) through the faces, the flows
-    carry no compression and n curl(b / B) . Grad(phi) is added."""
+    Where the grid has the flows from the ends of the faces (_exb), the
+    poloidal flow is their weighted sum less the sum of the weights times
+    the potential on the face, the mean of the two cells at the face."""
     k = np.arange(NZ // 2 + 1)  # the z length is 2 pi
     boundary = flat["xmap_boundary"]
 
@@ -173,20 +229,42 @@ def exb_advection(
     towards = (-1.0, 1.0, 1.0, -1.0)
     # Difference of the potential between the ends of a face
     ends = [zero, zero]
+    on_face = [
+        phi + flat[f"xmap_{name}_face"][:, None] * (phi_s[side] - phi)
+        for side, name in enumerate(names)
+    ]
     if poloidal:
-        on_face = [
-            phi + flat[f"xmap_{name}_face"][:, None] * (phi_s[side] - phi)
-            for side, name in enumerate(names)
-        ]
         ends = [on_face[2] - on_face[3], on_face[1] - on_face[0]]
+    # Where the grid has them, the flows from the cells around the ends of
+    # the faces, each at the angle the field line from the cell reaches,
+    # relative to the potential on the face
+    stencil = [(zero, np.zeros(len(n), bool))] * 4
+    for side, name in enumerate(names if poloidal else ()):
+        total, present = np.zeros(n.shape), np.zeros(len(n), bool)
+        weights = np.zeros(len(n))
+        entry = 0
+        while f"xmap_{name}_skew_{entry}_exb" in flat:
+            prefix = f"xmap_{name}_skew_{entry}_"
+            sx, w = flat[prefix + "x"], flat[prefix + "exb"]
+            ok = (sx >= 0) & (sx < ncolumns) & (w != 0)
+            at = np.where(ok, 2 * sx + flat[prefix + "y"], 0).astype(int)
+            turn = flat.get(prefix + "dzeta", np.zeros(len(sx)))
+            shifted = np.fft.irfft(
+                np.fft.rfft(phi[at], axis=1) * np.exp(1j * k * turn[:, None]),
+                NZ,
+                axis=1,
+            )
+            total += np.where(ok, w, 0.0)[:, None] * shifted
+            weights += np.where(ok, w, 0.0)
+            present |= ok
+            entry += 1
+        stencil[side] = (total - weights[:, None] * on_face[side], present)
 
-    own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
-    # Out of each cell through each side: the flux of n and the flow. The
-    # flows, through the closed radial boundary faces too, give the
-    # divergence that the compression replaces
-    flux, flows = [zero] * 4, [zero] * 4
-    up, up_all = np.zeros(n.shape), np.zeros(n.shape)
-    curvature = np.zeros(n.shape)
+    own_up = 0.5 * (phi + above(phi))
+    # Out of each cell through each side: the flux of n; through a closed
+    # radial boundary face none. The flow in z is the same either way
+    flux = [zero] * 4
+    up = np.zeros(n.shape)
     dz = 2 * np.pi / NZ
     for side, name in enumerate(names):
         nb, has = sides[side][:2]
@@ -201,16 +279,19 @@ def exb_advection(
             # A radial boundary cell has no neighbours along the field
             other = np.where((has & (boundary[nb] != 0))[:, None], between, other)
             g = np.where(has, flat[f"xmap_{name}_exb_poloidal"], 0.0)[:, None]
-            flow = flow + dz * g * 0.5 * (between + other)
+            two_point = dz * g * 0.5 * (between + other)
+            # From the stencils: the mean of this cell's flow out and the
+            # neighbour's flow in through the same face
+            total, present = stencil[side]
+            there_total, there_present = stencil[(1, 0, 3, 2)[side]]
+            there = beside(there_present[:, None] * np.ones((1, NZ)), side) > 0.5
+            other = np.where(there, -beside(there_total, side), total)
+            from_stencil = (present & has)[:, None]
+            flow = flow + np.where(from_stencil, dz * 0.5 * (total + other), two_point)
         mine = n + towards[side] * half[direction[side]]
         theirs = n_s[side] - towards[side] * beside(half[direction[side]], side)
         flux[side] = open_face[:, None] * flow * np.where(flow > 0, mine, theirs)
-        flows[side] = flow
-        up -= open_face[:, None] * coef * (face_up - own_up)
-        up_all -= coef * (face_up - own_up)
-        if "curl_z" in flat:
-            curl = np.where(has, flat[f"xmap_{name}_curl"], 0.0)
-            curvature += dz * curl[:, None] * 0.5 * (phi + phi_s[side])
+        up -= coef * (face_up - own_up)
     # Through the backward face the flux of the backward neighbour, at this
     # cell's angle, where the cell is that neighbour's forward neighbour
     forward, has_forward = sides[2][:2]
@@ -218,12 +299,8 @@ def exb_advection(
     paired = has_backward & has_forward[backward]
     paired &= forward[backward] == np.arange(len(n))
     flux[3] = np.where(paired[:, None], -beside(flux[2], 3), flux[3])
-    flows[3] = np.where(paired[:, None], -beside(flows[2], 3), flows[3])
     flux_up = up * np.where(up > 0, n + half[2], above(n - half[2]))
     out = sum(flux) + flux_up - below(flux_up)
-    if "curl_z" in flat:
-        curvature += flat["curl_z"][:, None] * (own_up - own_down)
-        out += n * (curvature - (sum(flows) + up_all - below(up_all)))
     return out / (flat["J"] * dz)[:, None]
 
 

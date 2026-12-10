@@ -257,11 +257,12 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
           "damp_core_vorticity and phi_boundary_relax, and keep "
           "exb_advection_simplified");
     }
-    if (diamagnetic and not mesh->sourceHasVar("curl_z")) {
+    if (diamagnetic and not mesh->sourceHasVar("xmap_inner_skew_0_exb")) {
       throw BoutException(
           "vorticity on a list of cells (shiftedmap): the diamagnetic current needs the "
-          "flux of curl(b / B) through the faces in the grid file (xmap_inner_curl, "
-          "..., curl_z)");
+          "E x B flows from the ends of the faces in the grid file "
+          "(xmap_<side>_skew_<k>_exb, from zoidberg.shiftedmap.recast_faces with the "
+          "vertices of the cells in the source)");
     }
     // The cells stored for the core boundary hold the potential on it
     mesh->get(list_boundary, "xmap_boundary", 0.0);
@@ -384,13 +385,14 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
   if (cell_list) {
     // The divergence of the diamagnetic current b x Grad(P) / B is
     // curl(b / B) . Grad(P), and that of the E x B velocity
-    // curl(b / B) . Grad(phi). On a list of cells BOUT++ takes both from the
-    // flux of curl(b / B) through the faces: its E x B operator with a
-    // uniform density returns just that term. Next to a closed radial
-    // boundary face it lacks the flow through that face, so the faces and
-    // flows are those of the E x B advection
+    // curl(b / B) . Grad(phi). On a list of cells BOUT++'s E x B operator
+    // with a uniform density returns just that: the divergence of its flows,
+    // whose values at the ends of the faces cancel. Its poloidal flows hold
+    // the part from the potential at one z, so they are always in, whatever
+    // poloidal_flows says for the advection. Next to a closed radial
+    // boundary face it lacks the flow through that face, as the advection does
     const Field3D one{1.0, mesh};
-    const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, bndry_flux, poloidal_flows);
+    const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, bndry_flux, true);
     Field3D P_total{0.0, mesh};
     for (auto& kv : allspecies.getChildren()) {
       const GuardedOptions species = allspecies[kv.first];
@@ -405,7 +407,7 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
       subtract(species["energy_source"], P * div_vE);
       P_total += P;
     }
-    return Div_n_bxGrad_f_B_XPPM(one, P_total, bndry_flux, poloidal_flows);
+    return Div_n_bxGrad_f_B_XPPM(one, P_total, bndry_flux, true);
   }
 
   const Vector3D Grad_phi = Grad(phi);
