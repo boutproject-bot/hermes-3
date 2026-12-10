@@ -326,7 +326,8 @@ for nproc in (1, 2):
         nb = np.where(has, 2 * x + flat[f"{kind}_{name}_y"], 0).astype(int)
         coef = np.where(has, flat[f"xmap_{name}_coef"], 0.0) / rho_s0
         cell = boundary[nb] == 0
-        value = np.where(cell, mean[nb], edge[nb])
+        # A boundary cell mirrors the cell through the value on the core face
+        value = np.where(cell, mean[nb], 2 * edge[nb] - mean)
         c_face = np.where(cell, 0.5 * (c + c[nb]), c)
         laplacian += coef * c_face * (value - mean)
     check(
