@@ -181,9 +181,9 @@ def exb_advection(
         ends = [on_face[2] - on_face[3], on_face[1] - on_face[0]]
 
     own_up, own_down = 0.5 * (phi + above(phi)), 0.5 * (phi + below(phi))
-    out = np.zeros(n.shape)
-    up, down = np.zeros(n.shape), np.zeros(n.shape)
-    volume_out, curvature = np.zeros(n.shape), np.zeros(n.shape)
+    # Out of each cell through each side: the flux of n and the flow
+    flux, flows = [zero] * 4, [zero] * 4
+    up, curvature = np.zeros(n.shape), np.zeros(n.shape)
     dz = 2 * np.pi / NZ
     for side, name in enumerate(names):
         nb, has = sides[side][:2]
@@ -201,18 +201,25 @@ def exb_advection(
             flow = flow + dz * g * 0.5 * (between + other)
         mine = n + towards[side] * half[direction[side]]
         theirs = n_s[side] - towards[side] * beside(half[direction[side]], side)
-        out += flow * np.where(flow > 0, mine, theirs)
-        volume_out += flow
+        flux[side] = flow * np.where(flow > 0, mine, theirs)
+        flows[side] = flow
         up -= coef * (face_up - own_up)
-        down -= coef * (face_down - own_down)
         if "curl_z" in flat:
-            flux = np.where(has, flat[f"xmap_{name}_curl"], 0.0)
-            curvature += dz * flux[:, None] * 0.5 * (phi + phi_s[side])
-    out += up * np.where(up > 0, n + half[2], above(n - half[2]))
-    out -= down * np.where(down > 0, below(n + half[2]), n - half[2])
+            curl = np.where(has, flat[f"xmap_{name}_curl"], 0.0)
+            curvature += dz * curl[:, None] * 0.5 * (phi + phi_s[side])
+    # Through the backward face the flux of the backward neighbour, at this
+    # cell's angle, where the cell is that neighbour's forward neighbour
+    forward, has_forward = sides[2][:2]
+    backward, has_backward = sides[3][:2]
+    paired = has_backward & has_forward[backward]
+    paired &= forward[backward] == np.arange(len(n))
+    flux[3] = np.where(paired[:, None], -beside(flux[2], 3), flux[3])
+    flows[3] = np.where(paired[:, None], -beside(flows[2], 3), flows[3])
+    flux_up = up * np.where(up > 0, n + half[2], above(n - half[2]))
+    out = sum(flux) + flux_up - below(flux_up)
     if "curl_z" in flat:
         curvature += flat["curl_z"][:, None] * (own_up - own_down)
-        out += n * (curvature - (volume_out + up - down))
+        out += n * (curvature - (sum(flows) + up - below(up)))
     return out / (flat["J"] * dz)[:, None]
 
 
