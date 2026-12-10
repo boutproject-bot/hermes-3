@@ -46,8 +46,8 @@ RECYCLE_ENERGY = 3.0  # eV, the default of target_recycle_energy
 TOLERANCE = 1e-9
 
 if not hasattr(shiftedmap, "recast_faces"):
-    print("zoidberg.shiftedmap has no recast_faces: skipped")
-    sys.exit(77)
+    print("zoidberg.shiftedmap has no recast_faces")
+    sys.exit(1)
 
 
 def write_faces(path, skew=False):
@@ -223,9 +223,9 @@ def read_map(path):
 flat, skewed = read_map("faces_map.nc"), read_map("faces_skew_map.nc")
 if "target_area_factor_ylow" not in flat or "xmap_inner_skew_0_w" not in skewed:
     print(
-        "zoidberg.shiftedmap.recast_faces has no wall areas or skew stencils: skipped"
+        "zoidberg.shiftedmap.recast_faces has no wall areas or skew stencils"
     )
-    sys.exit(77)
+    sys.exit(1)
 
 # Fields of the input file, different in each cell. A boundary cell has the
 # values of the cell it bounds.

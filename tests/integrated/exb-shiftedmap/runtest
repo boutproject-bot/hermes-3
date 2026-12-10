@@ -30,8 +30,8 @@ Z = np.arange(NZ) * 2 * np.pi / NZ
 TOLERANCE = 1e-10
 
 if not hasattr(shiftedmap, "recast_faces"):
-    print("zoidberg.shiftedmap has no recast_faces: skipped")
-    sys.exit(77)
+    print("zoidberg.shiftedmap has no recast_faces")
+    sys.exit(1)
 
 
 def write_faces(path):
@@ -236,8 +236,8 @@ with Dataset("faces_map.nc") as d:
         if d[var].ndim == 2
     }
 if "xmap_inner_exb" not in flat:
-    print("zoidberg.shiftedmap.recast_faces has no E x B coefficients: skipped")
-    sys.exit(77)
+    print("zoidberg.shiftedmap.recast_faces has no E x B coefficients")
+    sys.exit(1)
 
 # Fields of the input file: amplitudes and phases that differ in each cell.
 # A boundary cell has the values of the cell it bounds.
