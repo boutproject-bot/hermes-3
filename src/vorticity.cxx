@@ -386,9 +386,11 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
     // curl(b / B) . Grad(P), and that of the E x B velocity
     // curl(b / B) . Grad(phi). On a list of cells BOUT++ takes both from the
     // flux of curl(b / B) through the faces: its E x B operator with a
-    // uniform density returns just that term
+    // uniform density returns just that term. Next to a closed radial
+    // boundary face it lacks the flow through that face, so the faces and
+    // flows are those of the E x B advection
     const Field3D one{1.0, mesh};
-    const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, false, false);
+    const Field3D div_vE = Div_n_bxGrad_f_B_XPPM(one, phi, bndry_flux, poloidal_flows);
     Field3D P_total{0.0, mesh};
     for (auto& kv : allspecies.getChildren()) {
       const GuardedOptions species = allspecies[kv.first];
@@ -403,7 +405,7 @@ Field3D Vorticity::calculateDivJdia(Field3D phi, GuardedOptions allspecies) {
       subtract(species["energy_source"], P * div_vE);
       P_total += P;
     }
-    return Div_n_bxGrad_f_B_XPPM(one, P_total, false, false);
+    return Div_n_bxGrad_f_B_XPPM(one, P_total, bndry_flux, poloidal_flows);
   }
 
   const Vector3D Grad_phi = Grad(phi);
