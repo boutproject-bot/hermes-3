@@ -21,8 +21,8 @@ AdhocPotential::AdhocPotential(std::string name, Options& alloptions,
                                Solver* UNUSED(solver))
     : NamedComponent(name, {readWrite("fields:phi")}) {
   // The potential would only drive the ExB advection, which is not
-  // implemented on unstructured grids
-  requireStructuredMesh("Component adhoc_potential");
+  // implemented on unstructured grids (lists of cells advect through faces)
+  requireStructuredMesh("Component adhoc_potential", not isCellList());
 
   Options& units = alloptions["units"];
   const BoutReal Tnorm = units["eV"];

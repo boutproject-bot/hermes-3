@@ -108,7 +108,8 @@ Field3D parallelDissipation(const Field3D& f_in, const Field3D& wave_in) {
 
 Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
     : NamedComponent(name, {readWrite("fields:vorticity"), readWrite("fields:phi")}) {
-  requireStructuredMesh("Component vorticity");
+  // Lists of cells have their own path below
+  requireStructuredMesh("Component vorticity", not isCellList());
 
   solver->add(Vort, "Vort");
 
@@ -211,7 +212,12 @@ Vorticity::Vorticity(std::string name, Options& alloptions, Solver* solver)
   }
   // A list of cells of any shape (shiftedmap parallel transform): the
   // potential solve and the E x B flows go through the faces of the cells
-  cell_list = FV::ExBAdvectionShiftedMap::available(mesh);
+  cell_list = isCellList(mesh);
+  if (cell_list and not FV::ExBAdvectionShiftedMap::available(mesh)) {
+    throw BoutException("vorticity on a list of cells needs the grid's E x B "
+                        "coefficients (xmap_inner_exb etc.): convert the grid "
+                        "with them");
+  }
   if (cell_list) {
     // The solver for lists of cells. Its face coefficients are lengths [m]
     options["laplacian"]["type"].overrideDefault<std::string>("shiftedmap");

@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 from boutdata.collect import collect
-from boututils.run_wrapper import launch_safe
+from boututils.run_wrapper import launch, launch_safe
 from netCDF4 import Dataset
 from zoidberg import shiftedmap
 
@@ -388,6 +388,29 @@ for nproc in (1, 2):
         )
         if not moved > 1e-8 or not net < CONSERVED * moved or not sign * work > 0.0:
             success = False
+
+# A list of cells is never treated as a structured mesh: a component that
+# needs index-space neighbours refuses it, and vorticity refuses a grid
+# without E x B coefficients
+with Dataset("faces_map.nc") as src, Dataset("faces_noexb.nc", "w") as dst:
+    for name, dim in src.dimensions.items():
+        dst.createDimension(name, len(dim))
+    for name, var in src.variables.items():
+        if "_exb" not in name:
+            dst.createVariable(name, var.dtype, var.dimensions)[...] = var[...]
+for label, options, message in (
+    ("index-space component", "hermes:components=e,sound_speed,vorticity,classical_diffusion",
+     "lists of cells"),
+    ("grid without E x B coefficients", "mesh:file=faces_noexb.nc", "E x B"),
+):
+    path = Path("refused")
+    path.mkdir(exist_ok=True)
+    shutil.copy("data/BOUT.inp", path)
+    status, output = launch(f"../../../hermes-3 -d {path} {options}", nproc=1, pipe=True)
+    refused = status != 0 and message in output
+    print(f"  {label}: {'refused' if refused else 'NOT refused'}")
+    if not refused:
+        success = False
 
 if success:
     print(" => Test passed")

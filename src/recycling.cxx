@@ -201,7 +201,8 @@ Recycling::Recycling(std::string name, Options& alloptions, Solver*)
   // silently use its own member fields when they are missing
   requireStructuredMesh("SOL recycling (sol_recycle)", sol_recycle);
   requireStructuredMesh("PFR recycling (pfr_recycle)", pfr_recycle);
-  requireStructuredMesh("Neutral pump (neutral_pump)", neutral_pump);
+  // On lists of cells the pump acts only in the target loop below
+  requireStructuredMesh("Neutral pump (neutral_pump)", neutral_pump and not isCellList());
 
   if (sol_recycle or pfr_recycle) {
     setPermissions(readIfSet("species:{from}:energy_flow_xlow"));

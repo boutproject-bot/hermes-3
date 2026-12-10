@@ -6,23 +6,42 @@
 
 #include "bout/bout_enum_class.hxx"
 #include "bout/boutexception.hxx"
+#include "bout/fv_ops.hxx"
 #include "bout/globals.hxx"
 #include "bout/mesh.hxx"
 #include "bout/traits.hxx"
 
 #include <string>
 
+/// Is the mesh a list of cells (shiftedmap transform with radial maps)? Its
+/// neighbours in x index space are then unrelated cells, whatever optional
+/// coefficients the grid has; each cell keeps a periodic line in z.
+inline bool isCellList(Mesh* mesh = bout::globals::mesh) {
+  return (mesh != nullptr) and FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh);
+}
+
 /// Throw if @p used and the mesh is an unstructured FCI grid (nodes along x,
-/// nz = 1). For components and options whose perpendicular operators work in
-/// structured index space (x and z neighbours), loop over boundaries or
-/// invert a Laplacian: on unstructured grids they would silently give wrong
-/// results or write into the Dirichlet wall nodes.
+/// nz = 1) or a list of cells. For components and options whose
+/// perpendicular operators work in structured index space (x and z
+/// neighbours), loop over boundaries or invert a Laplacian: there they would
+/// silently give wrong results or write into the Dirichlet wall nodes.
 inline void requireStructuredMesh(const std::string& what, bool used = true,
                                   Mesh* mesh = bout::globals::mesh) {
+  if (used and (mesh != nullptr) and (mesh->isUnstructured() or isCellList(mesh))) {
+    throw BoutException("{} is not supported on unstructured FCI grids or lists of "
+                        "cells: it needs structured (index-space) stencils, boundary "
+                        "loops or a Laplacian inversion",
+                        what);
+  }
+}
+
+/// Throw if @p used and the mesh is an unstructured FCI grid. For options
+/// that work along z only (index space in z), which lists of cells keep.
+inline void requireZLines(const std::string& what, bool used = true,
+                          Mesh* mesh = bout::globals::mesh) {
   if (used and (mesh != nullptr) and mesh->isUnstructured()) {
     throw BoutException("{} is not supported on unstructured FCI grids: it needs "
-                        "structured (index-space) stencils, boundary loops or a "
-                        "Laplacian inversion",
+                        "structured (index-space) stencils in z",
                         what);
   }
 }

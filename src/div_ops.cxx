@@ -23,6 +23,7 @@
 
 #include "../include/div_ops.hxx"
 #include "../include/hermes_build_config.hxx"
+#include "../include/hermes_utils.hxx"
 
 #include <bout/assert.hxx>
 #include <bout/bout_types.hxx>
@@ -121,6 +122,20 @@ void MC(Stencil1D& n) {
 Field3D Div_n_bxGrad_f_B_XPPM(const Field3D& n, const Field3D& f, bool bndry_flux,
                               bool poloidal, bool positive) {
   Field3D result{0.0};
+
+  if (isCellList(mesh) and not FV::ExBAdvectionShiftedMap::available(mesh)) {
+    // A list of cells without the grid's E x B coefficients: the x and z
+    // neighbours in index space below are unrelated cells. As on unstructured
+    // grids, no flow rather than a throw (phi may be set without a component
+    // that needs E x B advection)
+    static bool warned = false;
+    if (not warned) {
+      output_warn.write("WARNING: the grid of this list of cells has no E x B "
+                        "coefficients: the E x B flow is zero\n");
+      warned = true;
+    }
+    return result;
+  }
 
   if (FV::ExBAdvectionShiftedMap::available(mesh)) {
     // A list of cells (shiftedmap) whose grid gives each face a coefficient
