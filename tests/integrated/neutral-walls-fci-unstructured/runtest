@@ -39,6 +39,8 @@ def make_grid():
         Ly=10.0,
         walls_y=True,
         dirichlet_walls=False,
+        # neutral_mixed's flux limiters use the operator's flux vector
+        flows=True,
     )
 
 

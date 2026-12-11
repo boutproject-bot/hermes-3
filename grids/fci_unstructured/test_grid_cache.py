@@ -1,6 +1,7 @@
 """Grid cache of create_unstructured_grids.py: a cached file is current only if
-its wall_layout and wall_placement (absent = 0) are those the script would
-write now (the expected placement is derived from zoidberg, not hard-coded).
+its grid-format version unstructured_version (absent = 1) is the one zoidberg
+writes and its wall_placement (absent = 0) is the one the script would write
+now (the expected placement is derived from zoidberg, not hard-coded).
 
     python -m pytest -o cache_dir=<dir> test_grid_cache.py
 """
@@ -55,13 +56,25 @@ def inode(fn):
 
 def strip_placement(fn):
     """Rewrite the file without wall_placement (a file of the old script)"""
+    strip_variable(fn, "wall_placement")
+
+
+def version(fn):
+    with netCDF4.Dataset(fn) as f:
+        if "unstructured_version" not in f.variables:
+            return 1
+        return int(f["unstructured_version"][...])
+
+
+def strip_variable(fn, removed):
+    """Rewrite the file without the variable ``removed``"""
     tmp = fn.with_suffix(".tmp")
     with netCDF4.Dataset(fn) as src, netCDF4.Dataset(tmp, "w") as dst:
         dst.setncatts({a: src.getncattr(a) for a in src.ncattrs()})
         for name, d in src.dimensions.items():
             dst.createDimension(name, None if d.isunlimited() else len(d))
         for name, v in src.variables.items():
-            if name == "wall_placement":
+            if name == removed:
                 continue
             out = dst.createVariable(name, v.dtype, v.dimensions)
             out.setncatts({a: v.getncattr(a) for a in v.ncattrs()})
@@ -119,31 +132,35 @@ def test_no_wall_grid_expects_zero_and_is_kept(tmp_path):
     assert inode(fn) == i
 
 
+def test_current_version_written_and_kept(tmp_path):
+    fn = tmp_path / "w.nc"
+    cug.write(fn, False, builder(True))
+    assert version(fn) == cug.UNSTRUCTURED_VERSION == 2
+    i = inode(fn)
+    cug.write(fn, False, builder(True))
+    assert inode(fn) == i
+
+
+@pytest.mark.parametrize("walls", [True, False])
+def test_file_of_older_version_regenerated(tmp_path, walls):
+    # A file of an older grid format (without unstructured_version: 1, or
+    # another number) is stale even if its wall_placement is current
+    for old in (None, 1):
+        fn = tmp_path / f"w{old}.nc"
+        builder(walls)(str(fn))
+        if old is None:
+            strip_variable(fn, "unstructured_version")
+        else:
+            with netCDF4.Dataset(fn, "a") as f:
+                f["unstructured_version"][...] = old
+        assert version(fn) == 1
+        cug.write(fn, False, builder(walls))
+        assert version(fn) == cug.UNSTRUCTURED_VERSION
+
+
 def test_force_regenerates(tmp_path):
     fn = tmp_path / "w.nc"
     builder(True)(str(fn))
     i = inode(fn)
     cug.write(fn, True, builder(True))
     assert inode(fn) != i
-
-
-def test_old_zoidberg_without_walls_spread(tmp_path, monkeypatch):
-    """zoidberg older than 8d880ca has no grid.walls_spread (and writes no
-    wall_placement): the expected placement is then 0, so a file with a
-    matching wall_layout is kept instead of the script raising"""
-    from zoidberg import unstructured as zu
-
-    orig_init = zu.UnstructuredGrid.__init__
-
-    def init_old(self, *args, **kwargs):
-        orig_init(self, *args, **kwargs)
-        del self.walls_spread  # as if the attribute did not exist
-
-    fn = tmp_path / "w.nc"
-    builder(True, "ends")(str(fn))
-    strip_placement(fn)
-    i = inode(fn)
-    monkeypatch.setattr(zu.UnstructuredGrid, "__init__", init_old)
-    assert cug.expected_wall_placement(builder(True)) == 0
-    cug.write(fn, False, builder(True))
-    assert inode(fn) == i

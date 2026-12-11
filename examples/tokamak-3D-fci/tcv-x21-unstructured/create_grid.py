@@ -25,17 +25,12 @@ is given.
 
 import argparse
 import importlib.util
-import inspect
 import os
 from pathlib import Path
 
 import numpy as np
 import zoidberg
-from zoidberg.unstructured import (
-    build_grid_data,
-    gmsh_planes,
-    make_unstructured_grid,
-)
+from zoidberg.unstructured import gmsh_planes, make_unstructured_grid
 
 # Parameters of zoidberg's examples/tcv.py (fac = 0.5)
 FAC = 0.5
@@ -138,13 +133,6 @@ def main():
     print(f"  {planes[0].n_nodes} nodes per plane")
 
     print("Computing maps, operators and metric")
-    # The tracing can use more workers than the memory-heavy operators
-    # (zoidberg versions without trace_processes trace with --processes)
-    options = {}
-    if "trace_processes" in inspect.signature(build_grid_data).parameters:
-        options["trace_processes"] = args.trace_processes
-    else:
-        print("  this zoidberg has no trace_processes: tracing with --processes")
     # map_walls=False and near_wall_hits=True: heat carried along the field
     # lines leaves through the walls only via the sheath, and end points
     # between the last plasma nodes and the wall are sheath points, as
@@ -160,7 +148,8 @@ def main():
         map_walls=False,
         near_wall_hits=True,
         processes=args.processes,
-        **options,
+        # The tracing can use more workers than the memory-heavy operators
+        trace_processes=args.trace_processes,
     )
     print("Created", filename)
 

@@ -43,9 +43,18 @@ private:
   bool anomalous_sheath_flux; ///< Allow anomalous diffusion into sheath?
   bool fci_upwind;            ///< Upwind coefficients on FCI meshes?
 
-  std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_op; ///< Perp. diffusion operator for Fci
-  /// The same operator on a list of cells (shiftedmap), else null
+  std::shared_ptr<FCI::dagp_fv> dagp_op; ///< Perp. diffusion operator for Fci
+  /// Perp. diffusion operator for unstructured Fci
+  std::shared_ptr<FV::Div_a_Grad_perp_FCI_unstructured> dagp_us_op;
+  /// Perp. diffusion operator on a list of cells (shiftedmap), else null
   std::shared_ptr<FV::Div_a_Grad_perp_FCI_shiftedmap> list_op;
+  /// Div(a Grad_perp(f)) on FCI meshes with structured index space or lists of
+  /// cells, with the flows through the cell faces
+  Field3D fciPerp(const Field3D& a, const Field3D& f, Field3D& flow_xlow,
+                  Field3D& flow_zlow) const {
+    return list_op ? (*list_op)(a, f, flow_xlow, flow_zlow, fci_upwind)
+                   : (*dagp_op)(a, f, flow_xlow, flow_zlow, fci_upwind);
+  }
 
   /// Inputs
   /// - species

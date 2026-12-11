@@ -350,6 +350,29 @@ With ``always_set_phi = true`` the component sets the potential ``phi``. On
 unstructured grids ExB advection is not implemented: it is zero (with a
 warning), while the parallel electric field still acts on the ions.
 
+The extrapolation of density, temperature and pressure into the guard cell
+is set with ``density_boundary_mode``, ``temperature_boundary_mode`` and
+``pressure_boundary_mode``. With :math:`last` the value in the boundary cell
+and :math:`previous` the value one cell further from the wall, the modes are:
+
+- 1: ExponentialFree (default)
+   :math:`guard = last^2 / previous`, as for ``sheath_boundary_simple``, but
+   bounded. If :math:`previous` falls below 0.1 :math:`last`, the guard value
+   goes linearly from :math:`10\,last` at :math:`previous = 0.1\,last` down to
+   :math:`last` at :math:`previous = 0`. If :math:`previous \le 0` (or
+   :math:`last \le 0`) the guard value is :math:`last` (Neumann). The guard
+   value is therefore continuous in :math:`previous` and never exceeds
+   :math:`10\,last`. This keeps the solver from stalling when interpolation
+   makes :math:`previous` very small or negative.
+
+- 0: LimitFree
+   As mode 1, except that :math:`previous < last` gives Neumann
+   (:math:`guard = last`), i.e. the guard value never exceeds :math:`last`.
+
+- 2: LinearFree
+   :math:`guard = 2\,last - previous`. This can be negative. If
+   :math:`previous < 10^{-10}` the guard value is :math:`last`.
+
 
 
 .. _sec-recycling:

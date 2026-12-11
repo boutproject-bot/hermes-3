@@ -145,9 +145,13 @@ refused when the mesh is loaded.
 
 The processor
 split in x is chosen as for structured grids; set ``NXPE`` to fix it. The
+parallel transform must be FCI (other transforms stop with an error), and the
 parallel interpolation weights come from the grid file:
 
 .. code-block:: ini
+
+   [mesh:paralleltransform]
+   type = fci
 
    [mesh:paralleltransform:xzinterpolation]
    type = precomputed
@@ -186,9 +190,15 @@ components ``vorticity``, ``relax_potential``, ``adhoc_potential``,
 ``sol_recycle``, ``pfr_recycle`` and ``neutral_pump``;
 the ``neutral_mixed`` options ``nonorthogonal_operators`` and
 ``precondition``; and the ``neutral_boundary`` options
-``neutral_boundary_sol`` and ``neutral_boundary_pfr``. ``neutral_mixed``
+``neutral_boundary_sol`` and ``neutral_boundary_pfr``.
+The parallel operator ``FV::Div_par_K_Grad_par`` needs the Jacobian ``J`` as
+the cell volume, which unstructured grids do not provide, so its users stop
+with an error too: the species option ``low_n_diffuse`` and the components
+``neutral_parallel_diffusion``, ``solkit_neutral_parallel_diffusion``,
+``simple_conduction`` and ``binormal_stpm``. ``neutral_mixed``
 itself runs: its perpendicular terms use the grid file's operator, its flux
-limiters the cell-averaged gradient from that operator's flux vector, and
+limiters the cell-averaged gradient from that operator's flux vector (grids
+made with zoidberg's ``flows=True``), and
 its target conditions (and those of ``neutral_boundary``) set the parallel
 slices at the parallel boundaries. Target recycling (``target_recycle``)
 returns the ion flux through each target face, with the face area of the

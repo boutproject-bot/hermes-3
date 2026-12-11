@@ -32,6 +32,7 @@ NeutralBoundary::NeutralBoundary(std::string name, Options& alloptions,
   mesh->get(target_area_factor_ylow, "target_area_factor_ylow", 1.0);
   mesh->get(target_area_factor_yhigh, "target_area_factor_yhigh", 1.0);
   pfr = options["neutral_boundary_pfr"].doc("Boundary on PFR?").withDefault<bool>(false);
+  // The SOL and PFR boundaries loop over the x guard cells
   requireStructuredMesh("neutral_boundary_sol", sol);
   requireStructuredMesh("neutral_boundary_pfr", pfr);
 

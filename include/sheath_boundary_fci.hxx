@@ -105,6 +105,39 @@ private:
   void transform_impl(GuardedOptions& state) override;
 };
 
+namespace hermes {
+
+/// Smallest ratio fm / fc for which limitFree uses the exponential extrapolation
+inline constexpr BoutReal limit_free_min_ratio = 0.1;
+
+/// Limited free gradient of log of a quantity
+/// This ensures that the guard cell values remain positive
+/// while also ensuring that the quantity never increases
+///
+///  fm  fc | fp
+///         ^ boundary
+///
+/// exp( 2*log(fc) - log(fm) ) = fc^2 / fm
+///
+/// Mode 0: exponential extrapolation if decreases, Neumann if increases
+/// Mode 1: always exponential extrapolation (default)
+/// Mode 2: always linear extrapolation
+///
+/// In modes 0 and 1 the exponential is used for fm >= limit_free_min_ratio * fc.
+/// For fm <= 0 or fc <= 0 the result is fc (Neumann). In between, fp is linear
+/// in fm, from fc at fm = 0 to fc / limit_free_min_ratio. So fp is a continuous
+/// function of fm, and fp <= fc / limit_free_min_ratio.
+///
+/// Compared with the previous implementation, which used fp = fc^2 / fm whenever
+/// fm >= 1e-10:
+/// - for fm < 1e-10 and fm >= limit_free_min_ratio * fc the result is now
+///   fc^2 / fm; it was fc
+/// - for fc <= 0 the result is fc
+/// The result is unchanged for other inputs with fm >= 1e-10.
+BoutReal limitFree(BoutReal fm, BoutReal fc, int mode);
+
+} // namespace hermes
+
 namespace {
 RegisterComponent<SheathBoundaryFci> registercomponentsheathboundaryfci;
 }

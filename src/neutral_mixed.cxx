@@ -112,9 +112,12 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   requireStructuredMesh("neutral_mixed:precondition", precondition);
   requireStructuredMesh("neutral_mixed:freeze_low_density", freeze_low_density);
   sheath_boundary = bout::boundary::YBoundary(*mesh, sheath_ydown, sheath_yup);
-  if (mesh->isFci()) {
+  if (isCellList(mesh)) {
+    list_op = FV::Div_a_Grad_perp_FCI_shiftedmap::create(mesh, meters);
+  } else if (mesh->isUnstructured()) {
+    dagp_us_op = FV::Div_a_Grad_perp_FCI_unstructured::create(mesh, meters);
+  } else if (mesh->isFci()) {
     dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, meters);
-    list_op = std::dynamic_pointer_cast<FV::Div_a_Grad_perp_FCI_shiftedmap>(dagp_op);
   }
 
   // Evolving variables e.g name is "h" or "h+"
@@ -456,9 +459,12 @@ Field3D NeutralMixed::perpDiffusion(const Field3D& a, const Field3D& f,
     flow_ylow = zeroFrom(f);
     return (*list_op)(a, f, &flow_xlow, false, scale);
   }
+  if (dagp_us_op) {
+    // Unstructured FCI mesh: the flows are the R and Z components of the
+    // cell-averaged flux vector
+    return (*dagp_us_op)(a, f, flow_xlow, flow_ylow, false);
+  }
   if (dagp_op) {
-    // FCI mesh. On unstructured meshes the flows are the R and Z components
-    // of the cell-averaged flux vector
     return (*dagp_op)(a, f, flow_xlow, flow_ylow, false);
   }
   if (nonorthogonal_operators) {
@@ -473,7 +479,7 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f) const {
     // grid file's operator with a = 1
     Field3D grad_R;
     Field3D grad_Z;
-    (*dagp_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
+    (*dagp_us_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
     return grad_R * grad_R + grad_Z * grad_Z;
   }
   if (list_op) {
@@ -497,7 +503,7 @@ Field3D NeutralMixed::perpGradientSquared(const Field3D& f, const Field3D& scale
   if (mesh->isUnstructured()) {
     Field3D grad_R;
     Field3D grad_Z;
-    (*dagp_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
+    (*dagp_us_op)(Field3D{1.0, f.getMesh()}, f, grad_R, grad_Z, false);
     grad_R /= scale;
     grad_Z /= scale;
     return grad_R * grad_R + grad_Z * grad_Z;

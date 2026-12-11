@@ -20,28 +20,54 @@ inline bool isCellList(Mesh* mesh = bout::globals::mesh) {
   return (mesh != nullptr) and FV::Div_a_Grad_perp_FCI_shiftedmap::available(mesh);
 }
 
+/// Why a component or option needs a structured mesh
+enum class StructuredOnly {
+  /// Perpendicular operators in structured index space (x and z neighbours),
+  /// boundary loops or a Laplacian inversion: on unstructured grids and lists
+  /// of cells they would silently give wrong results or write into the
+  /// Dirichlet wall nodes.
+  stencils,
+  /// FV::Div_par_K_Grad_par weights the parallel fluxes with the Jacobian J as
+  /// the volume per unit dx dy dz; on unstructured grids J is not that volume
+  /// (lists of cells keep it).
+  jacobian
+};
+
 /// Throw if @p used and the mesh is an unstructured FCI grid (nodes along x,
-/// nz = 1) or a list of cells. For components and options whose
-/// perpendicular operators work in structured index space (x and z
-/// neighbours), loop over boundaries or invert a Laplacian: there they would
-/// silently give wrong results or write into the Dirichlet wall nodes.
+/// nz = 1), or for @p reason stencils a list of cells. The message names
+/// @p what and the @p reason.
 inline void requireStructuredMesh(const std::string& what, bool used = true,
-                                  Mesh* mesh = bout::globals::mesh) {
-  if (used and (mesh != nullptr) and (mesh->isUnstructured() or isCellList(mesh))) {
-    throw BoutException("{} is not supported on unstructured FCI grids or lists of "
-                        "cells: it needs structured (index-space) stencils, boundary "
-                        "loops or a Laplacian inversion",
+                                  StructuredOnly reason = StructuredOnly::stencils) {
+  Mesh* mesh = bout::globals::mesh;
+  if (not used or mesh == nullptr) {
+    return;
+  }
+  if (mesh->isUnstructured()) {
+    throw BoutException(
+        "{} is not supported on unstructured FCI grids: {}", what,
+        reason == StructuredOnly::jacobian
+            ? "it uses FV::Div_par_K_Grad_par, which needs the Jacobian J as the "
+              "cell volume (not provided by unstructured grids)"
+            : "it needs structured (index-space) stencils, boundary loops or a "
+              "Laplacian inversion");
+  }
+  if (reason == StructuredOnly::stencils and isCellList(mesh)) {
+    throw BoutException("{} is not supported on lists of cells: it needs structured "
+                        "(index-space) stencils, boundary loops or a Laplacian "
+                        "inversion",
                         what);
   }
 }
 
-/// Throw if @p used and the mesh is an unstructured FCI grid. For options
-/// that work along z only (index space in z), which lists of cells keep.
+/// Throw if @p used and the mesh is an unstructured FCI grid, with the
+/// message of requireStructuredMesh. For options that work along z only
+/// (index space in z), which lists of cells keep.
 inline void requireZLines(const std::string& what, bool used = true,
                           Mesh* mesh = bout::globals::mesh) {
   if (used and (mesh != nullptr) and mesh->isUnstructured()) {
     throw BoutException("{} is not supported on unstructured FCI grids: it needs "
-                        "structured (index-space) stencils in z",
+                        "structured (index-space) stencils, boundary loops or a "
+                        "Laplacian inversion",
                         what);
   }
 }

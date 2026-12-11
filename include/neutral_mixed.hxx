@@ -107,9 +107,11 @@ private:
   bool fci_reconstruct;           ///< Limited reconstruction for Fci
   std::unique_ptr<Laplacian> inv; ///< Laplacian inversion used for preconditioning
 
-  /// Perpendicular operator of the grid file, on unstructured meshes only
+  /// Perpendicular operator of structured FCI meshes, else null
   std::shared_ptr<FV::Div_a_Grad_perp_FCI> dagp_op;
-  /// The same operator on a list of cells (shiftedmap), else null
+  /// The grid file's perpendicular operator on unstructured FCI meshes, else null
+  std::shared_ptr<FV::Div_a_Grad_perp_FCI_unstructured> dagp_us_op;
+  /// The perpendicular operator of a list of cells (shiftedmap), else null
   std::shared_ptr<FV::Div_a_Grad_perp_FCI_shiftedmap> list_op;
   /// On a list of cells: what bounds the correction for skewed faces
   using SkewScale = FV::Div_a_Grad_perp_FCI_shiftedmap::Scale;

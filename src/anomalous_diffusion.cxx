@@ -63,8 +63,13 @@ AnomalousDiffusion::AnomalousDiffusion(std::string name, Options& alloptions, So
                  .withDefault<bool>(false);
   // Only create the operator when Fci, otherwise other operators are used
   if (anomalous_nu.isFci()) {
-    dagp_op = FV::Div_a_Grad_perp_FCI::create(mesh, rho_s0);
-    list_op = std::dynamic_pointer_cast<FV::Div_a_Grad_perp_FCI_shiftedmap>(dagp_op);
+    if (isCellList(mesh)) {
+      list_op = FV::Div_a_Grad_perp_FCI_shiftedmap::create(mesh, rho_s0);
+    } else if (mesh->isUnstructured()) {
+      dagp_us_op = FV::Div_a_Grad_perp_FCI_unstructured::create(mesh, rho_s0);
+    } else {
+      dagp_op = FCI::getDagp_fv(mesh, rho_s0);
+    }
   }
   // A field-aligned mesh stored as a list of cells (shiftedmap) keeps the
   // upwind coefficients of the field-aligned operators above
@@ -144,38 +149,29 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // cell-averaged flux vector (a flux density), which must not be saved as
     // *_flow_xlow / *_flow_ylow or added to the parallel flows. Recycling,
     // which would read the flows, refuses unstructured meshes
-    std::vector<FV::Div_a_Grad_perp_FCI::Term> terms;
-    if (include_D) {
-      auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_D, &N});
-      terms.push_back({AA * V * anomalous_D, &N});
-      terms.push_back({(3. / 2) * T * anomalous_D, &N});
-    }
-    if (include_chi) {
-      terms.push_back({anomalous_chi * N, &T});
-    }
-    if (include_nu) {
-      auto AA = get<BoutReal>(species["AA"]);
-      terms.push_back({anomalous_nu * AA * N, &V});
-    }
-    const std::vector<Field3D> sources = dagp_op->apply(terms, nullptr, nullptr, false);
-
-    // Add to the state in the same order as below
-    std::size_t i = 0;
-    auto add_term = [&](const std::string& source) {
-      add(species[source], sources[i]);
-      ++i;
+    std::vector<FV::Div_a_Grad_perp_FCI_unstructured::Term> terms;
+    std::vector<std::string> targets; // State source of each term
+    auto term = [&](const std::string& target, Field3D a, const Field3D& f) {
+      terms.push_back({std::move(a), &f});
+      targets.push_back(target);
     };
     if (include_D) {
-      add_term("density_source");
-      add_term("momentum_source");
-      add_term("energy_source");
+      auto AA = get<BoutReal>(species["AA"]);
+      term("density_source", anomalous_D, N);
+      term("momentum_source", AA * V * anomalous_D, N);
+      term("energy_source", (3. / 2) * T * anomalous_D, N);
     }
     if (include_chi) {
-      add_term("energy_source");
+      term("energy_source", anomalous_chi * N, T);
     }
     if (include_nu) {
-      add_term("momentum_source");
+      auto AA = get<BoutReal>(species["AA"]);
+      term("momentum_source", anomalous_nu * AA * N, V);
+    }
+    const std::vector<Field3D> sources =
+        dagp_us_op->apply(terms, nullptr, nullptr, false);
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+      add(species[targets[i]], sources[i]);
     }
     return;
   }
@@ -195,7 +191,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["density_source"],
-          (*dagp_op)(anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
+          fciPerp(anomalous_D, N, flow_xlow, flow_ylow));
     } else {
       add(species["density_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_D, N2D, flow_xlow, flow_ylow));
@@ -209,7 +205,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["momentum_source"],
-          (*dagp_op)(AA * V * anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
+          fciPerp(AA * V * anomalous_D, N, flow_xlow, flow_ylow));
     } else {
       add(species["momentum_source"],
           Div_a_Grad_perp_upwind_flows(AA * V2D * anomalous_D, N2D, flow_xlow,
@@ -220,7 +216,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
 
     if (N.isFci()) {
       add(species["energy_source"],
-          (*dagp_op)((3. / 2) * T * anomalous_D, N, flow_xlow, flow_ylow, fci_upwind));
+          fciPerp((3. / 2) * T * anomalous_D, N, flow_xlow, flow_ylow));
     } else {
       add(species["energy_source"],
           Div_a_Grad_perp_upwind_flows((3. / 2) * T2D * anomalous_D, N2D, flow_xlow,
@@ -234,7 +230,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
     // Gradients in temperature that drive energy flows
     if (N.isFci()) {
       add(species["energy_source"],
-          (*dagp_op)(anomalous_chi * N, T, flow_xlow, flow_ylow, fci_upwind));
+          fciPerp(anomalous_chi * N, T, flow_xlow, flow_ylow));
     } else {
       add(species["energy_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_chi * N2D, T2D, flow_xlow, flow_ylow));
@@ -255,7 +251,7 @@ void AnomalousDiffusion::transform_impl(GuardedOptions& state) {
                      FV::Div_a_Grad_perp_FCI_shiftedmap::Scale::signed_));
     } else if (N.isFci()) {
       add(species["momentum_source"],
-          (*dagp_op)(anomalous_nu * AA * N, V, flow_xlow, flow_ylow, fci_upwind));
+          fciPerp(anomalous_nu * AA * N, V, flow_xlow, flow_ylow));
     } else {
       add(species["momentum_source"],
           Div_a_Grad_perp_upwind_flows(anomalous_nu * AA * N2D, V2D, flow_xlow,

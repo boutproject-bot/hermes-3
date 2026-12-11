@@ -366,22 +366,18 @@ void BraginskiiConduction::transform_impl(GuardedOptions& state) {
       kappa_par.applyParallelBoundary("parallel_neumann_o1");
 
     } else {
-      // Copy into all y guard rows (only the first is used by the fluxes; the
-      // others would otherwise hold values computed from unset guard cells)
       for (RangeIterator r = mesh->iterateBndryLowerY(); !r.isDone(); r++) {
         for (int jz = 0; jz < mesh->LocalNz; jz++) {
           auto i = indexAt(kappa_par, r.ind, mesh->ystart, jz);
-          for (int k = 1; k <= mesh->ystart; k++) {
-            kappa_par[i.ym(k)] = kappa_par[i];
-          }
+          auto im = i.ym();
+          kappa_par[im] = kappa_par[i];
         }
       }
       for (RangeIterator r = mesh->iterateBndryUpperY(); !r.isDone(); r++) {
         for (int jz = 0; jz < mesh->LocalNz; jz++) {
           auto i = indexAt(kappa_par, r.ind, mesh->yend, jz);
-          for (int k = 1; k < mesh->LocalNy - mesh->yend; k++) {
-            kappa_par[i.yp(k)] = kappa_par[i];
-          }
+          auto ip = i.yp();
+          kappa_par[ip] = kappa_par[i];
         }
       }
     }
@@ -393,7 +389,7 @@ void BraginskiiConduction::transform_impl(GuardedOptions& state) {
     // Divergence of the heat flux with the chosen conduction_method
     Field3D conduction_source = Div_par_K_Grad_par_mod(kappa_par, T, flow_ylow_conduction,
                                                        false, conduction_method);
-    if (all_diagnose[name]) {
+    if (all_diagnose[name] and mesh->isUnstructured()) {
       all_conduction_source[name] = conduction_source;
     }
     add(species["energy_source"], conduction_source);
@@ -450,14 +446,16 @@ void BraginskiiConduction::outputVars(Options& state) {
                     {"species", name},
                     {"source", "braginskii_conduction"}});
 
-    set_with_attrs(state[fmt::format("E{}_cond", name)], all_conduction_source[name],
-                   {{"time_dimension", "t"},
-                    {"units", "W / m^3"},
-                    {"conversion", Pnorm * Omega_ci},
-                    {"standard_name", "energy source"},
-                    {"long_name", name + " parallel conduction energy source"},
-                    {"species", name},
-                    {"source", "braginskii_conduction"}});
+    if (mesh->isUnstructured()) {
+      set_with_attrs(state[fmt::format("E{}_cond", name)], all_conduction_source[name],
+                     {{"time_dimension", "t"},
+                      {"units", "W / m^3"},
+                      {"conversion", Pnorm * Omega_ci},
+                      {"standard_name", "energy source"},
+                      {"long_name", name + " parallel conduction energy source"},
+                      {"species", name},
+                      {"source", "braginskii_conduction"}});
+    }
 
     set_with_attrs(state[fmt::format("ef{}_cond_ylow", name)], flow_ylow_conduction,
                    {{"time_dimension", "t"},

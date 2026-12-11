@@ -17,6 +17,7 @@ using bout::globals::mesh;
 NeutralFullVelocity::NeutralFullVelocity(const std::string& name, Options& alloptions,
                                          Solver* solver)
     : NamedComponent(name, {readWrite("species:{name}:{outputs}")}) {
+  requireStructuredMesh("Component neutral_full_velocity");
 
   // This is used in both transform and finally functions
   coord = mesh->getCoordinates();

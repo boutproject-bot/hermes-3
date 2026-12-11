@@ -65,7 +65,15 @@ def make_grid(nr):
     grid = f"neutral_diffusion_{nr}.fci.nc"
     field = Slab(By=1.0, Bz=h / LY, xcentre=RC, Bzprime=0.0)
     make_unstructured_grid(
-        grid, pol, field, ny=1, Ly=LY, k2=False, dirichlet_walls=False
+        grid,
+        pol,
+        field,
+        ny=1,
+        Ly=LY,
+        k2=False,
+        dirichlet_walls=False,
+        # neutral_mixed's flux limiters use the operator's flux vector
+        flows=True,
     )
     return grid
 

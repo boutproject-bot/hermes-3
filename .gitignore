@@ -60,6 +60,8 @@ tests/integrated/*-fci-unstructured*/data/
 !tests/integrated/neutral-diffusion-fci-unstructured/data/
 !tests/integrated/neutral-walls-fci-unstructured/data/
 !tests/integrated/recycling-fci-unstructured/data/
+!tests/integrated/conservation-closed-fci-unstructured/data/
+!tests/integrated/conservation-closed-advection-fci-unstructured/data/
 
 # Generated at run time by tests/integrated/1D-golden-answer-fci{,-unstructured}/runtest
 tests/integrated/1D-golden-answer-fci/balance*/
@@ -104,6 +106,14 @@ tests/integrated/transport-shiftedmap/structured/
 tests/integrated/transport-shiftedmap/mapped/
 tests/integrated/transport-shiftedmap/mapped_np2/
 tests/integrated/transport-shiftedmap/mapped_mean/
+# Generated at run time by tests/integrated/conservation-closed-*fci-unstructured/runtest
+tests/integrated/conservation-closed-fci-unstructured/k2/
+tests/integrated/conservation-closed-fci-unstructured/petscoperator/
+tests/integrated/conservation-closed-fci-unstructured/original/
+tests/integrated/conservation-closed-advection-fci-unstructured/h*_ny*_*/
+tests/integrated/conservation-closed-advection-fci-unstructured/original/
+tests/integrated/conservation-closed-advection-fci-unstructured/zero_flow/
+tests/integrated/conservation-closed-advection-fci-unstructured/conservation_advection_baseline.json
 
 # Generated at run time by tests/integrated/insulating-walls-fci-unstructured/runtest
 tests/integrated/insulating-walls-fci-unstructured/insulating/

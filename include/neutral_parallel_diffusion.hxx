@@ -4,6 +4,7 @@
 
 #include "component.hxx"
 #include "guarded_options.hxx"
+#include "hermes_utils.hxx"
 #include "permissions.hxx"
 #include <bout/bout_types.hxx>
 #include <bout/field3d.hxx>
@@ -37,6 +38,9 @@ struct NeutralParallelDiffusion : public NamedComponent<NeutralParallelDiffusion
                               readIfSet("species:{neutrals}:{optional_inputs}"),
                               readOnly("species:{neutrals}:{inputs}"),
                               readWrite("species:{neutrals}:{outputs}")}) {
+    requireStructuredMesh("Component neutral_parallel_diffusion", true,
+                          StructuredOnly::jacobian);
+
     auto& options = alloptions[name];
     dneut = options["dneut"]
                 .doc("cross-field diffusion projection (B  / Bpol)^2")

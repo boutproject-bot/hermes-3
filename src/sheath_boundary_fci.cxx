@@ -8,42 +8,34 @@
 #include "bout/mesh.hxx"
 using bout::globals::mesh;
 
-namespace {
+namespace hermes {
 
-BoutReal bohmSpeed(BoutReal C_i, BoutReal u, BoutReal smoothing) {
-  const BoutReal w = smoothing * C_i;
-  return 0.5 * (C_i + u + std::sqrt(SQ(C_i - u) + SQ(w)));
-}
-
-/// Limited free gradient of log of a quantity
-/// This ensures that the guard cell values remain positive
-/// while also ensuring that the quantity never increases
-///
-///  fm  fc | fp
-///         ^ boundary
-///
-/// exp( 2*log(fc) - log(fm) )
-/// Mode 0: default (exponential extrapolation if decreases, Neumann if increases)
-/// Mode 1: always exponential extrapolation
-/// Mode 2: always linear extrapolation
 BoutReal limitFree(BoutReal fm, BoutReal fc, int mode) {
   if ((fm < fc) && (mode == 0)) {
     return fc; // Neumann rather than increasing into boundary
   }
-  if (fm < 1e-10) {
-    return fc; // Low / no density condition
-  }
 
   BoutReal fp = 0;
   if ((mode == 0) || (mode == 1)) {
-    fp = SQ(fc) / fm; // Exponential
+    if ((fc <= 0.0) || (fm <= 0.0)) {
+      return fc; // Low / no density condition
+    }
+    const BoutReal fm_min = limit_free_min_ratio * fc;
+    if (fm >= fm_min) {
+      fp = SQ(fc) / fm; // Exponential
+    } else {
+      // Linear in fm between fc at fm = 0 and fc / limit_free_min_ratio
+      // at fm = fm_min, so that fp is continuous and bounded
+      fp = fc + (fc / limit_free_min_ratio - fc) * (fm / fm_min);
+    }
   } else if (mode == 2) {
+    if (fm < 1e-10) {
+      return fc; // Low / no density condition
+    }
     fp = 2.0 * fc - fm; // Linear
   } else {
     throw BoutException("Unknown boundary mode");
   }
-
-  return fp; // Extrapolation
 
 #if CHECKLEVEL >= 2
   if (!std::isfinite(fp)) {
@@ -51,14 +43,24 @@ BoutReal limitFree(BoutReal fm, BoutReal fc, int mode) {
   }
 #endif
 
-  return fp;
+  return fp; // Extrapolation
 }
+
+} // namespace hermes
+
+namespace {
+
+BoutReal bohmSpeed(BoutReal C_i, BoutReal u, BoutReal smoothing) {
+  const BoutReal w = smoothing * C_i;
+  return 0.5 * (C_i + u + std::sqrt(SQ(C_i - u) + SQ(w)));
+}
+
 template <class T>
 BoutReal limitFree(T point, const Field3D& f, int mode) {
   if (point.valid() < 1) {
-    return limitFree(point.current(f), point.current(f), mode);
+    return hermes::limitFree(point.current(f), point.current(f), mode);
   }
-  return limitFree(point.prev(f), point.current(f), mode);
+  return hermes::limitFree(point.prev(f), point.current(f), mode);
 }
 
 } // namespace
@@ -342,7 +344,7 @@ void SheathBoundaryFci::transform_impl(GuardedOptions& state) {
     }
   }); // End of yboundary.iter
 
-  if (diagnose) {
+  if (diagnose and mesh->isUnstructured()) {
     diagnostics["e"]["energy_source"] = electron_sheath_source;
   }
 
@@ -459,7 +461,7 @@ void SheathBoundaryFci::transform_impl(GuardedOptions& state) {
       }
     }); // End of yboundary.iter
 
-    if (diagnose) {
+    if (diagnose and mesh->isUnstructured()) {
       diagnostics[kv.first]["energy_source"] = sheath_source;
     }
 
