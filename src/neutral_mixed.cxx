@@ -22,6 +22,7 @@
 #include "../include/permissions.hxx"
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 using bout::globals::mesh;
@@ -106,10 +107,12 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   // FCI meshes: the perpendicular terms use the FCI operator, as in
   // anomalous_diffusion (on unstructured meshes the grid file's operator).
   // The nonorthogonal operators and the preconditioner work in structured
-  // index space, and freeze_low_density averages over index neighbours,
-  // which on unstructured meshes are not neighbouring cells.
+  // index space (on lists of cells the preconditioner goes through the
+  // faces), and freeze_low_density averages over index neighbours, which on
+  // unstructured meshes are not neighbouring cells.
   requireStructuredMesh("neutral_mixed:nonorthogonal_operators", nonorthogonal_operators);
-  requireStructuredMesh("neutral_mixed:precondition", precondition);
+  requireStructuredMesh("neutral_mixed:precondition",
+                        precondition and not isCellList(mesh));
   requireStructuredMesh("neutral_mixed:freeze_low_density", freeze_low_density);
   sheath_boundary = bout::boundary::YBoundary(*mesh, sheath_ydown, sheath_yup);
   if (isCellList(mesh)) {
@@ -324,6 +327,12 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
                                   .withDefault<std::string>("afn");
 
   if (precondition) {
+    if (isCellList(mesh)) {
+      // The solver through the faces of the cells, whose coefficients are
+      // lengths in metres
+      options["precon_laplace"]["type"].overrideDefault<std::string>("shiftedmap");
+      options["precon_laplace"]["length_unit"].overrideDefault(meters);
+    }
     inv = Laplacian::create(&options["precon_laplace"]);
 
     inv->setInnerBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
@@ -1533,6 +1542,21 @@ void NeutralMixed::precon([[maybe_unused]] const Options& state, BoutReal gamma)
       "neumann"; // Previously Dirichlet was used here, but Neumann performs better
   const BoutReal schur_factor = neutral_conduction ? 10. / 3 : 5. / 3;
 
+  // Div(a Grad_perp(f)); on a list of cells through the faces, two-point
+  // (without the bounded correction for skewed faces, so that it is linear)
+  auto perp = [&](const Field3D& a, const Field3D& f) {
+    return list_op ? (*list_op)(a, f, nullptr, false, SkewScale::none)
+                   : FV::Div_a_Grad_perp(a, f);
+  };
+
+  // The time solver keeps the boundary cells of a list (RGN_WALL_NODES)
+  // fixed: their rows of the matrix are the identity, so they keep the
+  // values they are given
+  std::array<Field3D, 3> given;
+  if (list_op) {
+    given = {copy(ddt(Nn)), copy(ddt(Pn)), evolve_momentum ? copy(ddt(NVn)) : Field3D{}};
+  }
+
   // First matrix
   //   ( I   0)
   //   (-LE  I)
@@ -1541,16 +1565,24 @@ void NeutralMixed::precon([[maybe_unused]] const Options& state, BoutReal gamma)
   mesh->communicate(DTdtN);
   DTdtN.applyBoundary(bndry);
 
-  ddt(Pn) -= (gamma * 5. / 3) * FV::Div_a_Grad_perp(DTdtN, logPnlim);
+  ddt(Pn) -= (gamma * 5. / 3) * perp(DTdtN, logPnlim);
 
   // Second matrix: Invert Pshur
   //   (E^-1   0  )
   //   ( 0    P^-1)
   //
   // d Laplace_perp(x) + a x + (1/c1)Grad(c2) dot Grad_perp(x) = b
-  inv->setCoefA(1 - gamma * FV::Div_a_Grad_perp(Dnn, logPnlim));
-  inv->setCoefC1(-1. / ((gamma * 5. / 3) * Dnn));
-  inv->setCoefC2(logPnlim);
+  if (list_op) {
+    // The conservative form (5/3) Div(Dnn Pn Grad(ln Pn)) = (5/3) Div(Dnn
+    // Grad(Pn)) with Dnn fixed, as D / C Div(C Grad_perp(x)) + A x with
+    // C = Dnn and A = 1 (axisymmetric coefficients)
+    inv->setCoefA(1.0);
+    inv->setCoefC(Dnn);
+  } else {
+    inv->setCoefA(1 - gamma * perp(Dnn, logPnlim));
+    inv->setCoefC1(-1. / ((gamma * 5. / 3) * Dnn));
+    inv->setCoefC2(logPnlim);
+  }
   inv->setCoefD(-gamma * schur_factor * Dnn);
 
   // inv->setInnerBoundaryFlags(INVERT_DC_GRAD);
@@ -1564,10 +1596,20 @@ void NeutralMixed::precon([[maybe_unused]] const Options& state, BoutReal gamma)
   // ( I   E^-1U )
   // ( 0     I   )
 
-  ddt(Nn) += gamma * FV::Div_a_Grad_perp(DnnNn / Pnlim, ddt(Pn));
+  ddt(Nn) += gamma * perp(DnnNn / Pnlim, ddt(Pn));
 
   if (evolve_momentum) {
-    ddt(NVn) += gamma * FV::Div_a_Grad_perp(DnnNVn / Pnlim, ddt(Pn));
+    ddt(NVn) += gamma * perp(DnnNVn / Pnlim, ddt(Pn));
+  }
+
+  if (list_op) {
+    BOUT_FOR(i, mesh->getRegion3D("RGN_WALL_NODES")) {
+      ddt(Nn)[i] = given[0][i];
+      ddt(Pn)[i] = given[1][i];
+      if (evolve_momentum) {
+        ddt(NVn)[i] = given[2][i];
+      }
+    }
   }
 
   for (auto& i : Nn.getRegion("RGN_NOBNDRY")) {

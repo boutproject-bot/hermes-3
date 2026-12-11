@@ -26,8 +26,14 @@
    atoms' diffusion has the correction, bounded as in the flat-cell code
    with the size 1 for ln P, and the gradient of the flux limiter stays the
    two-point form above.
+6. The preconditioner of the neutrals (d:precondition) inverts the diffusion
+   of their pressure through the faces: a backward Euler step (SNES,
+   Jacobian-free) of the slowest diffusion time of a cell needs at most
+   PRECON_MAX_KRYLOV Krylov iterations for each Newton iteration with it,
+   and PRECON_GAIN times as many without.
 """
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -44,6 +50,10 @@ NU_LIMITED = 1e-4  # Collision frequency for the check of the limiter
 FLUX_LIMIT, FLOOR, CEILING = 0.5, 0.01, 100.0  # floor and ceiling in 1/m
 RECYCLE_ENERGY = 3.0  # eV, the default of target_recycle_energy
 TOLERANCE = 1e-9
+# Backward Euler step in units of the slowest diffusion time of a cell, the
+# most Krylov iterations per Newton iteration with the preconditioner, and
+# how many times more there must be without it
+PRECON_STEPS, PRECON_MAX_KRYLOV, PRECON_GAIN = 1.0, 8.0, 2.5
 
 if not hasattr(shiftedmap, "recast_faces"):
     print("zoidberg.shiftedmap has no recast_faces")
@@ -409,6 +419,44 @@ for nproc in (1, 2):
             print(f"  and creates {net / moved:.2e} of the atoms it moves")
             if not net < TOLERANCE * moved:
                 success = False
+
+    # 6. The preconditioner (d:precondition) on a list of cells solves
+    # P - dt (5/3) div(Dnn grad P) = r through the faces (Laplacian type
+    # shiftedmap), and keeps the residual in the boundary cells, which the
+    # time solver does not change. A backward Euler step of the slowest
+    # diffusion time of a cell then needs few Krylov iterations for each
+    # Newton iteration; without a preconditioner many.
+    rate = scale * faces_sum(flat, ncolumns, dnn, ones, np.ones_like)
+    step = PRECON_STEPS / np.min(rate[domain])
+    ratio = {}
+    for use_precon in (True, False):
+        name = f"precon_{'on' if use_precon else 'off'}_np{nproc}"
+        run(
+            name,
+            nproc,
+            f"{alone} solver:type=beuler solver:snes_type=newtonls"
+            f" solver:ksp_type=gmres solver:matrix_free=true solver:maxl=200"
+            f" solver:use_precon={str(use_precon).lower()} d:precondition=true"
+            f" solver:diagnose=true solver:timestep_control=fixed"
+            f" solver:timestep={step} timestep={step}",
+        )
+        its = re.findall(
+            r"nl iter: (\d+), lin iter: (\d+)", Path(name, "run.log").read_text()
+        )
+        newton = sum(int(a) for a, _ in its)
+        krylov = sum(int(b) for _, b in its)
+        ratio[use_precon] = krylov / max(newton, 1)
+        print(
+            f"  preconditioner {'on' if use_precon else 'off'}: {len(its)} step(s),"
+            f" {newton} Newton and {krylov} Krylov iterations"
+        )
+        if not its:
+            success = False
+    if not (
+        ratio[True] <= PRECON_MAX_KRYLOV and ratio[False] >= PRECON_GAIN * ratio[True]
+    ):
+        print("  the preconditioner does not cut the Krylov iterations")
+        success = False
 
 if success:
     print(" => Test passed")
